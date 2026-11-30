@@ -3,8 +3,8 @@ fn add_points(current: u8, earned: u8) -> u8 {
     current + earned
 }
 
-fn checked_total(prices: &[u32]) -> Option<u32> {
-    Some(prices.iter().sum())
+fn checked_total(subtotal: u32, tax: u32, shipping: u32) -> Option<u32> {
+    Some(subtotal + tax + shipping)
 }
 
 fn to_byte(value: i32) -> Option<u8> {

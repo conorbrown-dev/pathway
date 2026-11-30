@@ -256,10 +256,13 @@ fn main() {
     assert_eq!(add_points(10, 5), 15, "add_points adds normally");
     assert_eq!(add_points(250, 10), 255, "add_points stops at 255 instead of overflowing");
     assert_eq!(add_points(255, 255), 255, "add_points stays at the maximum");
-    assert_eq!(checked_total(&[]), Some(0), "no prices total zero");
-    assert_eq!(checked_total(&[1_000, 2_500, 99]), Some(3_599), "checked_total adds prices");
-    assert_eq!(checked_total(&[u32::MAX, 1]), None, "checked_total reports overflow as None");
-    assert_eq!(checked_total(&[u32::MAX - 1, 1]), Some(u32::MAX), "the largest u32 still fits");
+    assert_eq!(checked_total(0, 0, 0), Some(0), "zero amounts total zero");
+    assert_eq!(checked_total(1_000, 2_500, 99), Some(3_599), "checked_total adds the three amounts");
+    assert_eq!(checked_total(u32::MAX, 1, 0), None, "checked_total reports overflow in the first addition as None");
+    assert_eq!(checked_total(u32::MAX - 1, 1, 1), None, "checked_total reports overflow in the second addition as None");
+    assert_eq!(checked_total(1, u32::MAX, 0), None, "the order of the amounts does not hide an overflow");
+    assert_eq!(checked_total(u32::MAX - 1, 1, 0), Some(u32::MAX), "the largest u32 still fits");
+    assert_eq!(checked_total(0, 0, u32::MAX), Some(u32::MAX), "a large last amount still fits");
     assert_eq!(to_byte(0), Some(0), "0 fits in a u8");
     assert_eq!(to_byte(200), Some(200), "200 fits in a u8");
     assert_eq!(to_byte(255), Some(255), "255 is the largest u8");

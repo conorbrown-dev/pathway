@@ -238,7 +238,16 @@ static partial class Curriculum
             - **`wrapping_add`** wraps around on purpose. `255u8.wrapping_add(1)` is `0`. Use it when wrapping is the correct meaning, such as sequence numbers in network protocols, hash calculations and tick counters.
             - `overflowing_add` returns the wrapped value *and* a `bool` saying whether it wrapped.
 
-            `checked_add` returning an `Option` lets you use `?` inside a function that itself returns `Option`: `total = total.checked_add(price)?;` means "add, or give up and return `None` if it doesn't fit".
+            `checked_add` returning an `Option` lets you use `?` inside a function that itself returns `Option`. Adding three amounts takes two steps, and either one can overflow:
+
+            ```rust
+            fn total_three(a: u32, b: u32, c: u32) -> Option<u32> {
+                let first_two = a.checked_add(b)?;  // if this doesn't fit, return None right here
+                first_two.checked_add(c)            // the last step's Option is the answer
+            }
+            ```
+
+            `?` on an `Option` means "if this is `None`, return `None` from the function now; otherwise unwrap the value inside `Some` and keep going".
 
             ## Converting between number types
             Rust never converts number types implicitly; `let x: u64 = some_u32;` is an error. You have two tools, and the difference matters.
@@ -279,7 +288,7 @@ static partial class Curriculum
             "Write four functions that each make a deliberate choice about overflow or conversion. The grader compiles a debug build, so plain arithmetic that overflows will stop it. Don't write a `main` function.",
             [
                 "`fn add_points(current: u8, earned: u8) -> u8` adds the points but never goes above 255",
-                "`fn checked_total(prices: &[u32]) -> Option<u32>` adds every price, returning `None` if the total doesn't fit in a `u32` (an empty list totals `Some(0)`)",
+                "`fn checked_total(subtotal: u32, tax: u32, shipping: u32) -> Option<u32>` adds the three amounts, returning `None` if the total doesn't fit in a `u32`",
                 "`fn to_byte(value: i32) -> Option<u8>` returns `Some` only when the value is between 0 and 255; 300 and -1 are `None`, not truncated",
                 "`fn next_tick(tick: u16) -> u16` adds one, and the tick after 65535 is 0",
             ],
@@ -288,7 +297,7 @@ static partial class Curriculum
                 todo!()
             }
 
-            fn checked_total(prices: &[u32]) -> Option<u32> {
+            fn checked_total(subtotal: u32, tax: u32, shipping: u32) -> Option<u32> {
                 todo!()
             }
 
@@ -302,7 +311,7 @@ static partial class Curriculum
             """,
             null,
             [],
-            "Each function matches one tool from the lesson: `saturating_add`, `checked_add` with `?` inside a loop over `prices`, `u8::try_from(value).ok()`, and `wrapping_add`. Avoid `as` for `to_byte`: it truncates 300 to 44.",
+            "Each function matches one tool from the lesson: `saturating_add`, `checked_add` with `?` after the first of the two additions, `u8::try_from(value).ok()`, and `wrapping_add`. Avoid `as` for `to_byte`: it truncates 300 to 44.",
             ["Points clamp at the maximum", "Overflowing totals are refused", "Out-of-range values are not truncated", "The tick counter wraps on purpose"]),
     };
 

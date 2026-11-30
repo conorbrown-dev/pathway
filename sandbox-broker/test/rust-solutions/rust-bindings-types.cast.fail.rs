@@ -2,12 +2,9 @@ fn add_points(current: u8, earned: u8) -> u8 {
     current.saturating_add(earned)
 }
 
-fn checked_total(prices: &[u32]) -> Option<u32> {
-    let mut total: u32 = 0;
-    for &price in prices {
-        total = total.checked_add(price)?;
-    }
-    Some(total)
+fn checked_total(subtotal: u32, tax: u32, shipping: u32) -> Option<u32> {
+    let first_two = subtotal.checked_add(tax)?;
+    first_two.checked_add(shipping)
 }
 
 // `as` silently truncates: 300 becomes 44 instead of None.

@@ -3,8 +3,9 @@ fn add_points(current: u8, earned: u8) -> u8 {
     if sum > 255 { 255 } else { sum as u8 }
 }
 
-fn checked_total(prices: &[u32]) -> Option<u32> {
-    prices.iter().try_fold(0u32, |total, &price| total.checked_add(price))
+fn checked_total(subtotal: u32, tax: u32, shipping: u32) -> Option<u32> {
+    let sum = subtotal as u64 + tax as u64 + shipping as u64;
+    if sum > u32::MAX as u64 { None } else { Some(sum as u32) }
 }
 
 fn to_byte(value: i32) -> Option<u8> {

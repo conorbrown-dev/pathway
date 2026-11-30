@@ -1685,7 +1685,7 @@ function Sidebar({
     </button>
   );
   return (
-    <Shell className={drawer ? "sidebar-shell relative flex min-h-full w-full flex-col border-r border-[#332846] bg-[#0f0d17] px-4 py-7 text-[#eee6fa]" : `sidebar-shell relative z-10 hidden min-h-screen shrink-0 flex-col border-r border-[#332846] bg-[#0f0d17] py-7 text-[#eee6fa] transition-[width,padding] duration-200 lg:flex ${collapsed ? "w-[76px] px-3" : "w-[264px] px-4"}`}>
+    <Shell className={drawer ? "sidebar-shell relative flex min-h-full w-full flex-col border-r border-[#332846] bg-[#0f0d17] px-4 py-7 text-[#eee6fa]" : `sidebar-shell sticky top-0 z-10 hidden h-screen self-start shrink-0 flex-col border-r border-[#332846] bg-[#0f0d17] py-7 text-[#eee6fa] transition-[width,padding] duration-200 lg:flex ${collapsed ? "w-[76px] px-3" : "w-[264px] px-4"}`}>
       <div className={`flex items-center ${collapsed ? "justify-center" : "justify-between px-3"}`}>
         <div className={`flex items-center font-display font-semibold text-white ${collapsed ? "" : "gap-2 text-[27px] tracking-[-1.4px]"}`}>
           <span className="brand-orbit font-sans text-[33px] leading-5 text-[#b981ff]">
@@ -1713,6 +1713,13 @@ function Sidebar({
         </button>
         )}
       </div>
+      <div
+        className={
+          drawer
+            ? "flex flex-1 flex-col"
+            : `sidebar-scroll flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden overscroll-contain ${collapsed ? "-mx-3 px-3" : "-mx-4 px-4"}`
+        }
+      >
       <nav className={`grid gap-1 text-sm font-medium ${collapsed ? "mt-10" : "mt-11"}`}>
         {nav("learn", "Learn", <Code2 size={17} />)}
         {nav(
@@ -1874,6 +1881,7 @@ function Sidebar({
       </div>
         </>
       )}
+      </div>
     </Shell>
   );
   };

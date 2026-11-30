@@ -3,7 +3,7 @@
 
 @theme { --font-sans: 'Space Grotesk', sans-serif; --font-display: 'Manrope', sans-serif; --font-mono: 'DM Mono', monospace; --color-forest: #f7f3ff; --color-pine: var(--accent); --color-canvas: #0a0910; --color-panel: #12101b; }
 @layer base { * { box-sizing:border-box } body { margin:0; min-width:320px; background:#0a0910; color:#f5f1ff; font-family:var(--font-sans); } button, textarea { font:inherit } button { cursor:pointer } code { font-family:var(--font-mono); } ::selection { background:var(--accent); color:#fff } }
-@layer utilities { .editor-scroll::-webkit-scrollbar{width:8px;height:8px}.editor-scroll::-webkit-scrollbar-thumb{background:#4c5751;border-radius:99px} }
+@layer utilities { .sidebar-scroll{scrollbar-width:thin;scrollbar-color:#4a3d63 transparent}.sidebar-scroll::-webkit-scrollbar{width:8px}.sidebar-scroll::-webkit-scrollbar-track{background:transparent}.sidebar-scroll::-webkit-scrollbar-thumb{background:#4a3d63;border-radius:99px}.sidebar-scroll::-webkit-scrollbar-thumb:hover{background:#6b5a8c} .editor-scroll::-webkit-scrollbar{width:8px;height:8px}.editor-scroll::-webkit-scrollbar-thumb{background:#4c5751;border-radius:99px} }
 
 /* Pathway neon-dark theme */
 .app-dark{background:radial-gradient(900px 700px at 74% 4%,var(--accent-soft),transparent 66%),radial-gradient(700px 500px at 4% 100%,var(--accent-soft),transparent 70%),#0a0910;color:#f5f1ff}
