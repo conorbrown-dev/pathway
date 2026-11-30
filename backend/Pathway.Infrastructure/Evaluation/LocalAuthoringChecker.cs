@@ -138,7 +138,7 @@ public static class LocalAuthoringChecker
             var rustPassed = lesson.Slug switch
             {
                 "rust-hello-functions" => code.Contains("fn greet", StringComparison.Ordinal) && code.Contains("fn rectangle_area", StringComparison.Ordinal) && code.Contains("fn format_price", StringComparison.Ordinal) && code.Contains("format!", StringComparison.Ordinal),
-                "rust-bindings-types" => code.Contains("fn add_points", StringComparison.Ordinal) && code.Contains("fn checked_total", StringComparison.Ordinal) && code.Contains("fn to_byte", StringComparison.Ordinal) && code.Contains("fn next_tick", StringComparison.Ordinal),
+                "rust-bindings-types" => code.Contains("fn add_points", StringComparison.Ordinal) && code.Contains("fn midpoint", StringComparison.Ordinal) && code.Contains("fn average_cents", StringComparison.Ordinal) && code.Contains("fn next_tick", StringComparison.Ordinal),
                 "rust-control-flow" => code.Contains("fn http_class", StringComparison.Ordinal) && code.Contains("fn fizzbuzz", StringComparison.Ordinal) && code.Contains("fn collatz_steps", StringComparison.Ordinal),
                 "rust-collections-strings" => code.Contains("fn char_count", StringComparison.Ordinal) && code.Contains("fn initials", StringComparison.Ordinal) && code.Contains("fn word_frequencies", StringComparison.Ordinal),
                 "rust-option-result" => code.Contains("fn find_setting", StringComparison.Ordinal) && code.Contains("fn port", StringComparison.Ordinal) && code.Contains("fn parse_all", StringComparison.Ordinal),

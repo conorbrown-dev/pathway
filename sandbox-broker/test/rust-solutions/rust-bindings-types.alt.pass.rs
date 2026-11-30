@@ -3,13 +3,14 @@ fn add_points(current: u8, earned: u8) -> u8 {
     if sum > 255 { 255 } else { sum as u8 }
 }
 
-fn checked_total(subtotal: u32, tax: u32, shipping: u32) -> Option<u32> {
-    let sum = subtotal as u64 + tax as u64 + shipping as u64;
-    if sum > u32::MAX as u64 { None } else { Some(sum as u32) }
+fn midpoint(a: u8, b: u8) -> u8 {
+    let low = if a < b { a } else { b };
+    let high = if a < b { b } else { a };
+    low + (high - low) / 2
 }
 
-fn to_byte(value: i32) -> Option<u8> {
-    if (0..=255).contains(&value) { Some(value as u8) } else { None }
+fn average_cents(total_cents: u64, count: u32) -> f64 {
+    (total_cents as f64) / (count as f64)
 }
 
 fn next_tick(tick: u16) -> u16 {

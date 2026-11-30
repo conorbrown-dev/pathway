@@ -152,28 +152,9 @@ static partial class Curriculum
             null,
             ReactDocs),
         new(
-            "react-composition-root",
-            "React project foundations",
-            5,
-            "Build a thin application composition root",
-            "Top-level providers and infrastructure should be assembled once rather than recreated inside feature code.",
-            "The composition root wires RouterProvider, global error handling, external-store providers, feature flags, telemetry, and other app-wide dependencies.",
-            "Keep main.tsx and App providers boring. Instantiate long-lived infrastructure outside render where appropriate. Feature modules should consume interfaces/hooks exposed by providers instead of constructing API clients, routers, or telemetry SDKs during rendering.",
-            "createRoot(document.getElementById('root')!).render(<AppProviders><RouterProvider router={router} /></AppProviders>)",
-            ReactCode(
-                "Compose the application",
-                "Write an AppRoot component that renders RouterProvider with a router prop inside an AppProviders component.",
-                "import type { ReactNode } from 'react';\nimport { createBrowserRouter } from 'react-router';\nimport { RouterProvider } from 'react-router/dom';\n\ntype Props = { router: ReturnType<typeof createBrowserRouter> };\n\nexport function AppRoot({ router }: Props) {\n  return null;\n}\n\nfunction AppProviders({ children }: { children: ReactNode }) {\n  return <>{children}</>;\n}",
-                "Return AppProviders containing RouterProvider and pass router through explicitly.",
-                "Preserves a thin composition root",
-                "Keeps router infrastructure above business features"),
-            null,
-            ReactDocs),
-
-        new(
             "react-create-root-render-tree",
             "React rendering model",
-            6,
+            5,
             "Understand createRoot and the React tree",
             "React manages a tree of component output and commits the minimum DOM work needed to reflect state.",
             "createRoot creates a client root; render describes the desired tree; React reconciles that description with the previous render.",
@@ -191,7 +172,7 @@ static partial class Curriculum
         new(
             "react-jsx-purity",
             "React rendering model",
-            7,
+            6,
             "Treat components as pure render functions",
             "React can schedule, restart, and discard renders only if components behave predictably.",
             "Given the same props, state, and context, a component's render output should be deterministic.",
@@ -209,7 +190,7 @@ static partial class Curriculum
         new(
             "react-props-composition",
             "React rendering model",
-            8,
+            7,
             "Design components with props and composition",
             "Enterprise components should expose stable intent rather than leaking internal markup.",
             "Props are inputs; children and render composition let parents control structure without turning every component into a configuration object.",
@@ -227,7 +208,7 @@ static partial class Curriculum
         new(
             "react-state-snapshots-batching",
             "React rendering model",
-            9,
+            8,
             "Understand state snapshots and batching",
             "State belongs to a render snapshot; setting state schedules another render rather than changing the current variable.",
             "React batches related updates and computes the next render from queued state transitions.",
@@ -245,7 +226,7 @@ static partial class Curriculum
         new(
             "react-events-controlled-inputs",
             "React rendering model",
-            10,
+            9,
             "Handle events and form inputs deliberately",
             "Event handlers represent user intent; controlled state is useful when the application must own a field's current value.",
             "React event handlers run in response to interactions. Inputs may be controlled by state or left uncontrolled and read at submission time.",
@@ -263,7 +244,7 @@ static partial class Curriculum
         new(
             "react-lists-keys-reconciliation",
             "React rendering model",
-            11,
+            10,
             "Use stable keys to preserve identity",
             "Keys tell React which sibling is which across renders.",
             "Reconciliation uses element type and key to determine whether stateful subtrees are preserved, moved, or replaced.",
@@ -282,7 +263,7 @@ static partial class Curriculum
         new(
             "react-use-state",
             "Hooks and state",
-            12,
+            11,
             "Use useState for local independent state",
             "Local UI state belongs near the component that owns the interaction.",
             "useState stores one value across renders and returns the current snapshot plus a setter.",
@@ -300,7 +281,7 @@ static partial class Curriculum
         new(
             "react-use-reducer",
             "Hooks and state",
-            13,
+            12,
             "Model complex state transitions with useReducer",
             "Reducers make multi-step UI state transitions explicit and testable.",
             "useReducer centralizes state transition logic around actions rather than scattering related setters.",
@@ -318,7 +299,7 @@ static partial class Curriculum
         new(
             "react-refs-fragments-imperative",
             "Hooks and state",
-            14,
+            13,
             "Use refs as an escape hatch",
             "Refs hold values that do not participate in rendering and can point at DOM or imperative APIs.",
             "useRef preserves a mutable value without re-rendering; refs can be passed as props in modern React; useImperativeHandle narrows an exposed imperative surface.",
@@ -336,7 +317,7 @@ static partial class Curriculum
         new(
             "react-effects-synchronization",
             "Hooks and state",
-            15,
+            14,
             "Use Effects only to synchronize external systems",
             "Effects are for synchronization, not for ordinary data derivation.",
             "useEffect runs after commit to connect React state to systems outside React and can return cleanup logic.",
@@ -354,7 +335,7 @@ static partial class Curriculum
         new(
             "react-effect-event-layout-insertion",
             "Hooks and state",
-            16,
+            15,
             "Know the specialized Effect hooks",
             "Most application synchronization uses useEffect; the specialized variants solve narrower timing problems.",
             "useEffectEvent separates non-reactive Effect event logic, useLayoutEffect runs before paint for layout-sensitive work, and useInsertionEffect exists primarily for CSS-in-JS library insertion.",
@@ -372,7 +353,7 @@ static partial class Curriculum
         new(
             "react-context-provider-boundaries",
             "Hooks and state",
-            17,
+            16,
             "Use context for ambient dependencies",
             "Context solves distant dependency propagation, not every shared-state problem.",
             "createContext defines an ambient value and useContext subscribes a component to the nearest provider value.",
@@ -390,7 +371,7 @@ static partial class Curriculum
         new(
             "react-memo-compiler",
             "Hooks and state",
-            18,
+            17,
             "Understand memoization and React Compiler",
             "Performance work should follow evidence, and modern React can automate much of the memoization people previously wrote by hand.",
             "React Compiler performs build-time memoization; memo, useMemo, and useCallback remain available when precise identity control matters.",
@@ -408,7 +389,7 @@ static partial class Curriculum
         new(
             "react-transitions-deferred",
             "Hooks and state",
-            19,
+            18,
             "Separate urgent and non-urgent rendering",
             "Concurrent rendering APIs let responsive interactions stay urgent while heavier UI catches up.",
             "startTransition/useTransition mark non-urgent state updates; useDeferredValue lets a slower subtree lag behind a rapidly changing value.",
@@ -426,7 +407,7 @@ static partial class Curriculum
         new(
             "react-external-store-custom-hooks",
             "Hooks and state",
-            20,
+            19,
             "Integrate external stores and package reusable logic",
             "React exposes explicit hooks for subscribing to state React does not own.",
             "useSyncExternalStore safely subscribes to external stores; useDebugValue improves custom-hook DevTools labels; custom hooks package reusable stateful logic while obeying the Rules of Hooks.",
@@ -444,7 +425,7 @@ static partial class Curriculum
         new(
             "react-actions-optimistic-use",
             "Hooks and state",
-            21,
+            20,
             "Use Actions and optimistic UI",
             "Modern React includes primitives for mutation state, optimistic values, and async resource consumption.",
             "useActionState manages action result/pending state, useOptimistic represents temporary UI, useFormStatus exposes parent form submission status, and use can read supported async/context resources while suspending when necessary.",
@@ -462,7 +443,7 @@ static partial class Curriculum
         new(
             "react-suspense-lazy-errors",
             "Hooks and state",
-            22,
+            21,
             "Coordinate async rendering with Suspense and error boundaries",
             "Suspense describes a loading boundary while error boundaries isolate render failures.",
             "lazy defers component code loading; Suspense renders a fallback while a child suspends; error boundaries contain render/lifecycle failures.",
@@ -480,7 +461,7 @@ static partial class Curriculum
         new(
             "react-dom-escape-hatches",
             "Hooks and state",
-            23,
+            22,
             "Know the React DOM escape hatches",
             "React DOM exposes imperative APIs for cases where normal tree composition cannot express the requirement.",
             "createPortal renders children into another DOM location while preserving React parentage; flushSync forces a synchronous commit and should be rare; createRoot/hydrateRoot own root lifecycle.",
@@ -498,7 +479,7 @@ static partial class Curriculum
         new(
             "react-view-transitions",
             "Hooks and state",
-            24,
+            23,
             "Use React 19.3 View Transitions",
             "View transitions can make route and state changes feel continuous without hand-managing the browser transition lifecycle.",
             "ViewTransition participates when React updates occur through transitions, Suspense reveals, or deferred values.",
@@ -535,7 +516,7 @@ static partial class Curriculum
         new(
             "react-strictmode-profiler-activity",
             "Hooks and state",
-            24,
+            25,
             "Diagnose lifecycle assumptions with StrictMode, Profiler, and Activity",
             "React includes components that expose unsafe lifecycle assumptions, measure rendering, and control background UI lifecycle.",
             "StrictMode adds development checks, Profiler measures render work, and Activity can hide a subtree while preserving its state for later restoration.",
@@ -554,7 +535,7 @@ static partial class Curriculum
         new(
             "react-router-data-mode",
             "Routing and page data",
-            25,
+            26,
             "Create a Data Mode router",
             "Route configuration should sit outside the render tree and describe page hierarchy, data, mutations, and error boundaries.",
             "createBrowserRouter creates a Data Router; RouterProvider renders it and enables loaders, actions, pending navigation, and fetchers.",
@@ -572,7 +553,7 @@ static partial class Curriculum
         new(
             "react-router-layouts-outlet",
             "Routing and page data",
-            26,
+            27,
             "Compose nested layouts and pages",
             "Nested routes let shared application chrome and feature layouts remain mounted while child content changes.",
             "Outlet renders the matched child route inside a parent layout.",
@@ -590,7 +571,7 @@ static partial class Curriculum
         new(
             "react-router-loaders-params-search",
             "Routing and page data",
-            27,
+            28,
             "Load page data from URL state",
             "URL params and search params are application state that can be shared, bookmarked, refreshed, and navigated.",
             "Route loaders run before rendering the route and receive request/params; useLoaderData reads the resolved data.",
@@ -608,7 +589,7 @@ static partial class Curriculum
         new(
             "react-router-actions-navigation",
             "Routing and page data",
-            28,
+            29,
             "Mutate through route actions and expose navigation state",
             "Mutations should have a deliberate boundary and a user-visible pending/error lifecycle.",
             "Route actions handle submissions; Form integrates navigation with actions; useNavigation reports the active navigation/submission state.",
@@ -626,7 +607,7 @@ static partial class Curriculum
         new(
             "react-router-fetcher",
             "Routing and page data",
-            29,
+            30,
             "Use fetchers for non-navigation mutations",
             "Some route actions should run without changing the current location.",
             "useFetcher loads/submits against route actions and exposes its own idle/submitting/loading lifecycle.",
@@ -644,7 +625,7 @@ static partial class Curriculum
         new(
             "react-router-errors-lazy",
             "Routing and page data",
-            30,
+            31,
             "Design route errors and code splitting",
             "Failure and loading boundaries should align with route ownership.",
             "Route error elements/useRouteError isolate loader/action/render failures; lazy route modules split page code from the initial bundle.",
@@ -661,9 +642,28 @@ static partial class Curriculum
             ReactRouterDocs),
 
         new(
+            "react-composition-root",
+            "Enterprise application patterns",
+            32,
+            "Build a thin application composition root",
+            "Top-level providers and infrastructure should be assembled once rather than recreated inside feature code.",
+            "The composition root wires RouterProvider, global error handling, external-store providers, feature flags, telemetry, and other app-wide dependencies.",
+            "Keep main.tsx and App providers boring. Instantiate long-lived infrastructure outside render where appropriate. Feature modules should consume interfaces/hooks exposed by providers instead of constructing API clients, routers, or telemetry SDKs during rendering.",
+            "createRoot(document.getElementById('root')!).render(<AppProviders><RouterProvider router={router} /></AppProviders>)",
+            ReactCode(
+                "Compose the application",
+                "Write an AppRoot component that renders RouterProvider with a router prop inside an AppProviders component.",
+                "import type { ReactNode } from 'react';\nimport { createBrowserRouter } from 'react-router';\nimport { RouterProvider } from 'react-router/dom';\n\ntype Props = { router: ReturnType<typeof createBrowserRouter> };\n\nexport function AppRoot({ router }: Props) {\n  return null;\n}\n\nfunction AppProviders({ children }: { children: ReactNode }) {\n  return <>{children}</>;\n}",
+                "Return AppProviders containing RouterProvider and pass router through explicitly.",
+                "Preserves a thin composition root",
+                "Keeps router infrastructure above business features"),
+            null,
+            ReactDocs),
+
+        new(
             "react-api-client-boundary",
             "Enterprise application patterns",
-            31,
+            33,
             "Build a typed API boundary",
             "Components should not each reinvent fetch, base URLs, auth headers, error parsing, cancellation, and DTO mapping.",
             "A focused API layer owns transport concerns and returns typed results or throws known application errors.",
@@ -681,7 +681,7 @@ static partial class Curriculum
         new(
             "react-state-ownership-server-client",
             "Enterprise application patterns",
-            32,
+            34,
             "Separate server, URL, global, and local UI state",
             "Most React state problems are ownership problems.",
             "Server state is remote authority; URL state belongs in the URL; global ambient state should be rare; ephemeral interaction state belongs near the owning component.",
@@ -699,7 +699,7 @@ static partial class Curriculum
         new(
             "react-domain-forms-validation",
             "Enterprise application patterns",
-            33,
+            35,
             "Treat forms as domain commands",
             "Enterprise forms represent business intent, validation, and failure—not just bags of inputs.",
             "Native form semantics, FormData, route actions, field errors, and domain validation create a resilient mutation boundary.",
@@ -717,7 +717,7 @@ static partial class Curriculum
         new(
             "react-tailwind-design-system",
             "Enterprise application patterns",
-            34,
+            36,
             "Build a Tailwind 4 design system",
             "Utility CSS scales when teams share tokens, variants, primitives, and composition rules.",
             "Tailwind 4 uses CSS-first configuration and the Vite plugin; design tokens should represent product semantics rather than one-off magic values.",
@@ -735,7 +735,7 @@ static partial class Curriculum
         new(
             "react-accessible-components",
             "Enterprise application patterns",
-            35,
+            37,
             "Make accessibility part of the component contract",
             "Keyboard, focus, names, semantics, and announcements are correctness requirements for business software.",
             "Prefer semantic HTML first; manage focus only when interaction patterns require it; preserve accessible names and visible focus.",
@@ -754,7 +754,7 @@ static partial class Curriculum
         new(
             "react-testing-vitest-rtl",
             "Testing and production",
-            36,
+            38,
             "Test component behavior with Vitest and Testing Library",
             "Tests should observe what users can see and do rather than reaching into component implementation details.",
             "Vitest runs fast unit/component tests in a Vite-friendly environment; Testing Library queries the DOM through accessible/user-facing semantics.",
@@ -772,7 +772,7 @@ static partial class Curriculum
         new(
             "react-testing-network-contract",
             "Testing and production",
-            37,
+            39,
             "Test network boundaries without coupling to implementation",
             "Component tests need deterministic HTTP behavior while integration tests still need confidence in the real contract.",
             "Use a request mocking layer such as MSW for browser-like network interception and add contract/integration coverage at the API boundary.",
@@ -790,7 +790,7 @@ static partial class Curriculum
         new(
             "react-testing-playwright",
             "Testing and production",
-            38,
+            40,
             "Use Playwright for critical user journeys",
             "Browser tests should prove a small number of high-value flows across routing, rendering, network, and accessibility behavior.",
             "Playwright drives the real browser and is appropriate for login, navigation, business-critical mutations, and deployment smoke coverage.",
@@ -808,7 +808,7 @@ static partial class Curriculum
         new(
             "react-performance-profiler-compiler",
             "Testing and production",
-            39,
+            41,
             "Profile before optimizing",
             "Fast React apps come from good state ownership, small render surfaces, sensible bundles, and measured optimization.",
             "React DevTools Profiler identifies expensive commits; React Compiler automates memoization; lazy route boundaries cut initial JavaScript; virtualization handles truly large visible lists.",
@@ -826,7 +826,7 @@ static partial class Curriculum
         new(
             "react-feature-architecture",
             "Testing and production",
-            40,
+            42,
             "Enforce domain-oriented dependency boundaries",
             "A large React codebase stays maintainable when ownership is visible and dependency direction is constrained.",
             "Routes orchestrate; features own business behavior; shared UI/lib stay domain-agnostic; services own external I/O; app wires infrastructure.",
@@ -844,7 +844,7 @@ static partial class Curriculum
         new(
             "react-auth-security",
             "Testing and production",
-            41,
+            43,
             "Design frontend auth without confusing it for authorization",
             "The client can represent identity and permissions, but the server remains the trust boundary.",
             "React route guards improve UX; access tokens/cookies require secure lifecycle handling; backend authorization must validate every protected operation.",
@@ -862,7 +862,7 @@ static partial class Curriculum
         new(
             "react-observability-errors",
             "Testing and production",
-            42,
+            44,
             "Instrument user-visible failures",
             "Frontend observability connects browser failures to user journeys, releases, and backend traces.",
             "Global and route error boundaries capture failures; telemetry should record release, route, correlation IDs, and useful context without leaking secrets or personal data.",
@@ -880,7 +880,7 @@ static partial class Curriculum
         new(
             "react-ssr-hydration",
             "Testing and production",
-            43,
+            45,
             "Understand SPA rendering versus SSR and hydration",
             "Enterprise applications should choose rendering strategy from product constraints rather than framework fashion.",
             "createRoot starts a client-rendered tree; hydrateRoot attaches React to server-rendered HTML.",
@@ -898,7 +898,7 @@ static partial class Curriculum
         new(
             "react-delivery-env-upgrades",
             "Testing and production",
-            44,
+            46,
             "Ship and upgrade safely",
             "A production React application is a compiled asset plus runtime API dependencies, browser constraints, observability, and operational policy.",
             "Vite environment variables are build-time client values; CI should type-check, test, build, and smoke-test; upgrades should be incremental and evidence-backed.",
@@ -916,7 +916,7 @@ static partial class Curriculum
         new(
             "react-enterprise-capstone",
             "Testing and production",
-            45,
+            47,
             "Design an enterprise React feature end to end",
             "The final skill is making boundaries reinforce each other: route ownership, domain types, mutation semantics, test seams, accessibility, observability, and delivery.",
             "A production feature is more than a component: it has a URL/data boundary, domain behavior, reusable primitives, API contracts, failure states, tests, and operational evidence.",

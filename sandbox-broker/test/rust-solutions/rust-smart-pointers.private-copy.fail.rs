@@ -1,7 +1,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
-use std::thread;
 
 enum Path {
     End,
@@ -32,21 +31,14 @@ fn roster_size(roster: &Rc<RefCell<Vec<String>>>) -> usize {
     roster.borrow().len()
 }
 
-fn count_in_threads(threads: usize, per_thread: usize) -> usize {
-    let counter = Arc::new(Mutex::new(0));
-    let handles: Vec<_> = (0..threads)
-        .map(|_| {
-            let counter = Arc::new(Mutex::new(*counter.lock().unwrap()));
-            thread::spawn(move || {
-                for _ in 0..per_thread {
-                    *counter.lock().unwrap() += 1;
-                }
-            })
-        })
-        .collect();
-    for handle in handles {
-        handle.join().unwrap();
-    }
-    let total = *counter.lock().unwrap();
+fn new_counter() -> Arc<Mutex<usize>> {
+    Arc::new(Mutex::new(0))
+}
+
+// Adds to a private copy of the value, so no other handle ever sees the change.
+fn add_to_counter(counter: &Arc<Mutex<usize>>, amount: usize) -> usize {
+    let copy = Arc::new(Mutex::new(*counter.lock().unwrap()));
+    *copy.lock().unwrap() += amount;
+    let total = *copy.lock().unwrap();
     total
 }

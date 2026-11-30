@@ -527,7 +527,7 @@ static partial class Curriculum
             ## Try it locally
             1. Create a file named `my notes.txt` and get its size with `wc -c`, first via `sh -c` and `format!`, then with `.arg(path)`.
             2. In a terminal, run `sleep 100`, press Ctrl-C, and `echo $?`. Then run it from Rust and print `status.code()` and `status.signal()`.
-            3. Pipe a large input through `cat` by writing all of it before reading. Find the size at which it hangs, then fix it with a writer thread.
+            3. Pipe a large input through `cat` by writing all of it before reading. Find the size at which it hangs, then fix it with a writer thread (threads are covered in the concurrency lesson later, so treat this as a stretch goal to return to).
             """,
         Example = """
             use std::process::Command;

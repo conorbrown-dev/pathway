@@ -1,9 +1,13 @@
 fn total_len(names: &[String]) -> usize {
-    names.iter().map(|name| name.len()).sum()
+    let mut total = 0;
+    for name in names {
+        total += name.len();
+    }
+    total
 }
 
 fn add_suffix(names: &mut [String], suffix: &str) {
-    for name in names.iter_mut() {
+    for name in names {
         name.push_str(suffix);
     }
 }

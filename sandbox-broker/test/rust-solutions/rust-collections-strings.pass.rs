@@ -1,26 +1,33 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 fn char_count(text: &str) -> usize {
     text.chars().count()
 }
 
 fn initials(name: &str) -> String {
-    name.split_whitespace()
-        .filter_map(|word| word.chars().next())
-        .flat_map(|first| first.to_uppercase())
-        .collect()
+    let mut result = String::new();
+    for word in name.split_whitespace() {
+        if let Some(first) = word.chars().next() {
+            for upper in first.to_uppercase() {
+                result.push(upper);
+            }
+        }
+    }
+    result
 }
 
 fn word_frequencies(text: &str) -> Vec<(String, usize)> {
-    let mut counts: HashMap<String, usize> = HashMap::new();
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for raw in text.split_whitespace() {
-        let word = raw.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+        let word = raw.trim_matches(['.', ',', '!', '?', ';', ':']).to_lowercase();
         if word.is_empty() {
             continue;
         }
         *counts.entry(word).or_insert(0) += 1;
     }
-    let mut pairs: Vec<(String, usize)> = counts.into_iter().collect();
-    pairs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let mut pairs = Vec::new();
+    for (word, count) in counts {
+        pairs.push((word, count));
+    }
     pairs
 }

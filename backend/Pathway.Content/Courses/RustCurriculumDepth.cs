@@ -85,6 +85,8 @@ static partial class Curriculum
             }
             ```
 
+            Two types in that example have not been taught yet: `Option<String>` means "a `String` that might be missing", and `Result<T, E>`, which appears later in this lesson, means "success carrying a `T`, or failure carrying an `E`". The very next lesson covers both in depth, so for now read them by those meanings.
+
             Nothing stops `is_active` and `is_cancelled` from both being `true`, or a cancelled enrollment with no reason. Every function that touches this type has to remember the rules, and one that forgets creates a bug that compiles. Rust gives you two tools to make those states impossible instead of merely discouraged.
 
             ## Structs: data that belongs together
@@ -123,7 +125,7 @@ static partial class Curriculum
             }
             ```
 
-            Fields are private to their module unless marked `pub`. Keeping them private and offering a constructor that validates input is how a struct protects its own rules.
+            Fields are private to their module unless marked `pub` (modules are the subject of the crates and modules lesson; for now, read "module" as "the file or block the struct is defined in"). Keeping them private and offering a constructor that validates input is how a struct protects its own rules.
 
             ## Enums: exactly one of several states
             A C# `enum` is a set of named integers. A Rust `enum` is a *sum type*: a value is exactly one variant, and each variant can carry different data.
@@ -297,7 +299,7 @@ static partial class Curriculum
             For each concrete type you use, the compiler generates a specialised copy: one `print_all` for `Course`, another for `Lesson`. Calls are direct and can be inlined, so a generic is as fast as hand-written code. The costs are longer compile times and a larger binary when one generic is used with many types.
 
             ## Trait objects: `dyn Trait`
-            A generic `&[T]` holds only one type at a time. To keep *different* types in one collection, use a trait object:
+            A generic `&[T]` holds only one type at a time. To keep *different* types in one collection, use a trait object. The example wraps each value in a `Box`, which is an owned value stored on the heap (the smart pointers lesson later covers it fully). For now you only need to know that `Box<dyn Describe>` means "an owned value of any type that implements `Describe`", and that a `Box` has the same size whatever it holds, so different types can share one `Vec`:
 
             ```rust
             let catalog: Vec<Box<dyn Describe>> = vec![
@@ -343,6 +345,29 @@ static partial class Curriculum
             ```
 
             Some traits use an *associated type* instead of a type parameter when each implementer picks exactly one, like `Iterator`'s `type Item`.
+
+            ## Writing your own iterator
+            The iterators lesson said every iterator is a value with one method, `next`. Now you can see the trait behind that. `Iterator` has an associated type `Item` (what each step produces) and the required method `next`. Implement those two and every adapter and consumer from the iterators lesson, such as `filter`, `map` and `sum`, works on your type for free.
+
+            ```rust
+            struct Countdown(u32);
+
+            impl Iterator for Countdown {
+                type Item = u32;
+
+                fn next(&mut self) -> Option<u32> {
+                    if self.0 == 0 {
+                        return None; // finished: no more values
+                    }
+                    self.0 -= 1;
+                    Some(self.0 + 1) // hand back the value we just counted down from
+                }
+            }
+
+            let total: u32 = Countdown(3).sum(); // 3 + 2 + 1
+            ```
+
+            `next` takes `&mut self` because producing a value changes where the iterator is up to. Returning `None` is how it says the sequence is over.
 
             ## The orphan rule
             You may implement a trait for a type only if your crate defines the trait or the type. This stops two libraries from giving conflicting implementations of `Display for Vec<u8>`. To add an outside trait to an outside type, wrap the type in a newtype you own.
@@ -457,7 +482,7 @@ static partial class Curriculum
 
             `?` only works inside a function that itself returns `Result` (or `Option`). It also converts the error type: if your error type implements `From<std::io::Error>`, `?` calls that conversion for you. That's why `From` matters for error handling.
 
-            `main` can return a `Result` too, so `?` works there: `fn main() -> Result<(), Box<dyn std::error::Error>>`. A returned error prints its `Debug` form and exits with a non-zero code.
+            `main` can return a `Result` too, so `?` works there: `fn main() -> Result<(), Box<dyn std::error::Error>>`. (`Box<dyn std::error::Error>` means "any error type"; the traits lesson explains `dyn` and the smart pointers lesson explains `Box`, so for now copy it as a fixed phrase.) A returned error prints its `Debug` form and exits with a non-zero code.
 
             ## Designing your own error type
             Library-style code should say exactly what went wrong. An enum is the natural shape: one variant per failure, each carrying the data a caller needs.
@@ -636,13 +661,13 @@ static partial class Curriculum
             println!("{}", passed(85));
             ```
 
-            The compiler picks the least powerful way to capture each variable, and that choice sets which trait the closure implements:
+            The compiler picks the least powerful way to capture each variable, and that choice sets which *trait* the closure implements. A trait is a named set of behaviours a type can offer; the traits and generics lesson, later in this course, teaches how to define and use them. Here you only need the three names:
 
             - **`Fn`**: only reads what it captured. Can be called any number of times, even concurrently.
             - **`FnMut`**: changes something it captured, such as a counter. Needs a mutable binding to call.
             - **`FnOnce`**: moves a captured value out, so it can be called only once.
 
-            Every `Fn` is also `FnMut`, and every `FnMut` is also `FnOnce`. Functions that accept closures ask for the weakest bound they need: `map` takes `FnMut`, and `thread::spawn` takes `FnOnce`.
+            Every `Fn` is also `FnMut`, and every `FnMut` is also `FnOnce`. Functions that accept closures ask for the weakest bound they need: `map` takes `FnMut`, and a function that starts a new thread (the concurrency lesson, much later) takes `FnOnce`, because the thread runs the closure exactly once.
 
             The `move` keyword makes a closure take ownership of what it captures instead of borrowing. You need it when the closure outlives the current scope: returning it from a function, or sending it to another thread.
 
@@ -654,7 +679,51 @@ static partial class Curriculum
 
             Without `move`, the closure would borrow `pass_mark`, a parameter that disappears when `make_grader` returns, and the compiler rejects it with E0373.
 
-            `impl Fn(u32) -> bool` means "some closure type with this signature". Every closure has its own unnamed type, so you return it with `impl Fn` (one fixed type, no allocation) or `Box<dyn Fn(u32) -> bool>` (different closures from different branches, at the cost of a heap allocation and dynamic dispatch).
+            `impl Fn(u32) -> bool` is trait syntax that the traits and generics lesson explains fully. For now read it as "some closure that takes a `u32` and returns a `bool`". Every closure has its own unnamed type, so a function can't write that type down; `impl Fn(...)` is how it describes the closure it returns. When a function must return different closures from different branches, the smart pointers lesson later shows a heap-allocated alternative.
+
+            ## Closures inside Option and Result
+            The Option and Result lesson told you a few methods were waiting for closures. Each one runs its closure only when there is something to do:
+
+            - `map(|value| ...)` changes the value inside `Some` or `Ok` and leaves `None` or `Err` untouched.
+            - `and_then(|value| ...)` is like `map`, but the closure itself returns an `Option` or `Result`. Use it to chain steps that can each fail without nesting a `match` inside a `match`.
+            - `unwrap_or_else(|| ...)` supplies a fallback, but builds it only if the value is missing. `unwrap_or(default)` builds the default every time, even when it isn't needed, which matters when building it is expensive.
+            - `ok_or_else(|| error)` turns an `Option` into a `Result`, building the error only when the value is missing.
+            - `map_err(|error| ...)` changes the error inside an `Err` into a different error type and leaves `Ok` alone. It is how you add context before using `?`.
+
+            ```rust
+            // A port that is present AND parses; any failure becomes None.
+            let port: Option<u16> = settings.get("port").and_then(|text| text.parse().ok());
+
+            // A display name, building the fallback text only if the key is missing.
+            let label = settings
+                .get("name")
+                .map(|name| name.to_uppercase())
+                .unwrap_or_else(|| String::from("GUEST"));
+            ```
+
+            ## Collecting results
+            `collect()` can gather an iterator of `Result` values into one `Result` holding a whole collection. If every item succeeded you get `Ok(vec)`; at the first failure it stops and gives you that `Err`, without looking at the rest. The same works for `Option`: all `Some` gives `Some(vec)`, and the first `None` gives `None`.
+
+            ```rust
+            let texts = ["80", "443", "oops"];
+            let ports: Result<Vec<u16>, _> = texts.iter().map(|text| text.parse::<u16>()).collect();
+            // Err: "oops" is not a number, and the result is that single error.
+            ```
+
+            ## Sorting with a key or a comparison
+            `sort()` only works when the items already have a natural order. For anything else, you tell Rust how to order them with a closure:
+
+            - `sort_by_key(|attempt| attempt.score)` orders by one field, smallest first.
+            - `sort_by(|a, b| ...)` gives you two items and asks which comes first. The closure returns an `Ordering`: `Less` (a goes first), `Equal`, or `Greater` (b goes first). Calling `a.score.cmp(&b.score)` produces one for you. Swap the two sides to reverse the order: `b.score.cmp(&a.score)` puts the highest score first.
+            - `then_with(|| ...)` breaks ties. It runs its closure only when the first comparison said `Equal`, so you can sort by score and fall back to name.
+
+            ```rust
+            attempts.sort_by(|a, b| {
+                b.score
+                    .cmp(&a.score) // highest score first
+                    .then_with(|| a.learner.cmp(&b.learner)) // ties: name A to Z
+            });
+            ```
 
             ## Building maps with the entry API
             Grouping and keeping a best-so-far value per key come up constantly. `entry` looks a key up once and lets you insert or update:
@@ -673,25 +742,7 @@ static partial class Curriculum
             `BTreeMap` keeps keys sorted. `HashMap` is usually faster but iterates in an arbitrary order, which matters when output order shows up in tests or in a UI.
 
             ## Writing your own iterator
-            Implement one method, `next`, and every adapter and consumer becomes available:
-
-            ```rust
-            struct Countdown(u32);
-
-            impl Iterator for Countdown {
-                type Item = u32;
-
-                fn next(&mut self) -> Option<u32> {
-                    if self.0 == 0 {
-                        return None;
-                    }
-                    self.0 -= 1;
-                    Some(self.0 + 1)
-                }
-            }
-
-            let total: u32 = Countdown(3).sum(); // 3 + 2 + 1
-            ```
+            Underneath, every iterator is a value with one method, `next`. Each call returns `Some(item)` for the next value, or `None` once the sequence is finished, and every adapter and consumer above is built from that one method. Defining your own iterator type means implementing a *trait*, so the full example lives in the traits and generics lesson, later in this course. Until then, use the iterators the standard library already gives you: ranges such as `1..=10`, `vec.iter()`, `text.chars()`, `text.split_whitespace()` and `map.keys()`.
 
             ## Common mistakes
             - Forgetting a consumer, so the chain never runs.
@@ -835,7 +886,7 @@ static partial class Curriculum
             For small `Copy` values such as counters and flags, `Cell<T>` is simpler: `get()` and `set()` copy values in and out, so there are no guards and no panics.
 
             ## Arc and Mutex: the same ideas across threads
-            Threads need the thread-safe versions:
+            Threads need the thread-safe versions. (Threads themselves are the subject of the concurrency lesson later in this course. In the example below, read `thread::spawn(move || ...)` as "run this closure on another thread", and `join()` as "wait for that thread to finish".)
 
             - `Arc<T>` is `Rc` with an atomic counter. It's slightly slower, and safe to share between threads.
             - `Mutex<T>` is the thread-safe `RefCell`. `.lock()` blocks until no other thread holds the lock, then returns a guard that unlocks when dropped.
@@ -896,19 +947,19 @@ static partial class Curriculum
         Exercise = new Exercise(
             ExerciseKind.Code,
             "Use Box, Rc with RefCell, and Arc with Mutex",
-            "Implement a recursive type with `Box`, a roster that several owners share and change with `Rc<RefCell<...>>`, and a counter that threads share with `Arc<Mutex<...>>`. The grader compiles your code with its own `main`, so don't write a `main` function.",
+            "Implement a recursive type with `Box`, a roster that several owners share and change with `Rc<RefCell<...>>`, and a counter that several owners share with `Arc<Mutex<...>>` (the concurrency lesson later puts that counter to work across real threads). The grader compiles your code with its own `main`, so don't write a `main` function.",
             [
                 "`enum Path { End, Step(String, Box<Path>) }` and `fn path_len(path: &Path) -> usize`, the number of `Step`s",
                 "`fn new_roster() -> Rc<RefCell<Vec<String>>>` returns an empty shared roster",
                 "`fn enroll(roster: &Rc<RefCell<Vec<String>>>, name: &str) -> bool` adds the name and returns `true`, or returns `false` if it's already there. Every clone of the `Rc` must see the change",
                 "`fn roster_size(roster: &Rc<RefCell<Vec<String>>>) -> usize`",
-                "`fn count_in_threads(threads: usize, per_thread: usize) -> usize`: start `threads` threads that each add 1 to one shared counter `per_thread` times, wait for them all, and return the total",
+                "`fn new_counter() -> Arc<Mutex<usize>>` returns a shared counter that starts at 0",
+                "`fn add_to_counter(counter: &Arc<Mutex<usize>>, amount: usize) -> usize` adds `amount` to the shared value and returns the new total. Every clone of the `Arc` must see the change",
             ],
             """
             use std::cell::RefCell;
             use std::rc::Rc;
             use std::sync::{Arc, Mutex};
-            use std::thread;
 
             enum Path {
                 End,
@@ -931,14 +982,18 @@ static partial class Curriculum
                 todo!()
             }
 
-            fn count_in_threads(threads: usize, per_thread: usize) -> usize {
+            fn new_counter() -> Arc<Mutex<usize>> {
+                todo!()
+            }
+
+            fn add_to_counter(counter: &Arc<Mutex<usize>>, amount: usize) -> usize {
                 todo!()
             }
             """,
             null,
             [],
-            "`path_len` can recurse through the box with `match`. For the roster, change the `Vec` through `roster.borrow_mut()`, not a clone of it. For the counter, give each thread an `Arc::clone` of one `Arc<Mutex<usize>>`, `join` every handle, then read the total with `lock()`.",
-            ["Recursion through a Box counts every step", "All Rc handles share one roster", "Enrolling twice is refused", "Threads add to one shared counter"]),
+            "`path_len` can recurse through the box with `match`. For the roster, change the `Vec` through `roster.borrow_mut()`, not a clone of it. For the counter, wrap the number in `Mutex::new` and then `Arc::new`; to change it, `lock().unwrap()` gives a guard you can write through with `*guard += amount`.",
+            ["Recursion through a Box counts every step", "All Rc handles share one roster", "Enrolling twice is refused", "Every Arc handle updates one shared counter"]),
     };
     private static Lesson RustConcurrencySendSync(Lesson lesson) => lesson with
     {

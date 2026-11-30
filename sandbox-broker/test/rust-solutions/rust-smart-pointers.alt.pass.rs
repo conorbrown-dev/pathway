@@ -12,14 +12,9 @@ fn enroll(roster: &Rc<RefCell<Vec<String>>>, name: &str) -> bool {
     true
 }
 fn roster_size(roster: &Rc<RefCell<Vec<String>>>) -> usize { roster.borrow().len() }
-fn count_in_threads(threads: usize, per_thread: usize) -> usize {
-    let counter = Arc::new(Mutex::new(0usize));
-    std::thread::scope(|s| {
-        for _ in 0..threads {
-            let c = Arc::clone(&counter);
-            s.spawn(move || { let mut g = c.lock().unwrap(); *g += per_thread; });
-        }
-    });
-    let n = *counter.lock().unwrap();
-    n
+fn new_counter() -> Arc<Mutex<usize>> { Arc::default() }
+fn add_to_counter(counter: &Arc<Mutex<usize>>, amount: usize) -> usize {
+    let mut guard = counter.lock().unwrap();
+    *guard = *guard + amount;
+    *guard
 }

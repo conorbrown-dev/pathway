@@ -47,13 +47,19 @@ Use the maintained [Rust Book](https://doc.rust-lang.org/stable/book/), [Rust Re
 
 The systems path runs from installation to a capstone with a graded exercise in every lesson. Each code exercise has a fixture in `sandbox-broker/src/evaluator.mjs` and pass/fail reference solutions in `sandbox-broker/test/rust-solutions`, run by CI both with rustc and inside the sandbox image.
 
-1. **Rust foundations / Project workflow:** setup; functions and formatting; number types and overflow; control flow and pattern matching; strings, UTF-8 and collections; Option/Result; errors; compiler errors, debugging and tests; modules and visibility; Cargo profiles, features and quality tools. Checkpoint: `rust-foundations` (12 questions).
-2. **Memory-safe Rust:** stack, heap and layout (before ownership on purpose); ownership and Drop; borrowing; lifetimes; structs and enums; traits and generics; iterators and closures; smart pointers; macros.
-3. **Working with the operating system:** arguments, environment and exit codes; stdio and buffering; files and system calls; processes and signals; serde; project: `minigrep`.
-4. **Concurrency and systems:** threads, Send and Sync; async with Tokio; structured concurrency.
-5. **Low-level foundations:** bits and byte order; slices and zero-copy buffers; raw pointers; unsafe, FFI and Miri; binary parser; atomics and locks; measuring performance and allocation.
-6. **Networking from sockets up:** TCP with `std::net`; framing; concurrent servers with timeouts; project: Tokio key-value server.
-7. **Systems practice:** property testing and fuzzing; targets, `no_std`, embedded and WebAssembly; **capstone: a crash-safe log-structured store.**
+1. **Rust foundations:** setup; functions and formatting; number types and overflow; control flow and pattern matching.
+2. **Memory-safe Rust:** stack, heap and layout (before ownership on purpose); ownership and Drop; borrowing.
+3. **Data foundations:** structs and enums; Option/Result; strings, UTF-8 and collections; iterators and closures.
+4. **Project workflow:** modules and visibility; compiler errors, debugging and tests; Cargo profiles, features and quality tools. Checkpoint: `rust-foundations` (12 questions), covering everything up to this point.
+5. **Abstraction and errors:** traits and generics; recoverable errors and panics; lifetimes; smart pointers; macros.
+
+6. **Working with the operating system:** arguments, environment and exit codes; stdio and buffering; files and system calls; processes and signals; serde; project: `minigrep`.
+7. **Concurrency and systems:** threads, Send and Sync; async with Tokio; structured concurrency.
+8. **Low-level foundations:** bits and byte order; slices and zero-copy buffers; raw pointers; unsafe, FFI and Miri; binary parser; atomics and locks; measuring performance and allocation.
+9. **Networking from sockets up:** TCP with `std::net`; framing; concurrent servers with timeouts; project: Tokio key-value server.
+10. **Systems practice:** property testing and fuzzing; targets, `no_std`, embedded and WebAssembly; **capstone: a crash-safe log-structured store.**
+
+**Ordering rule.** Every lesson, and the code a learner must write for its exercise, may only use concepts from that lesson or an earlier one. A lesson body may *preview* a later concept only with an explicit gloss ("covered later"), and a starter may supply scaffolding that is taught later (for example the `Drop` implementation in the ownership starter). Consequences of that rule in the current order: closure-taking methods (`map`, `and_then`, `sort_by`, `collect` into `Result`) live in the iterators lesson; checked arithmetic and `try_from` live in the Option/Result lesson; the Arc and Mutex exercise is thread-free, and threads arrive in the concurrency lesson. `sandbox-broker/test/rust-lesson-order.test.mjs` enforces the exercise half of the rule against the reference solutions.
 
 The backend track follows: **Service delivery** (Axum, API contracts, error mapping, SQLite transactions, authorization), **Quality and operations** (testing boundaries, metrics, capacity, resilience, delivery) and **Staff practice** (design, ADRs, incidents, leverage, capstone). Every lesson in the course is authored; the staff lessons use graded numeric estimates and written deliverables, and `Every_Rust_lesson_is_authored` keeps it that way.
 

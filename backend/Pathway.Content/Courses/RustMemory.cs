@@ -63,7 +63,7 @@ static partial class Curriculum
             println!("{}", size_of::<Option<Box<u64>>>()); // 8: None uses the null address
             ```
 
-            The last line shows a Rust optimization: a `Box` is never null, so `Option` can use the null address to mean `None` and needs no extra space.
+            The last two lines preview types that later lessons cover properly: a `Box` is a pointer to a value on the heap, and an `Option` is a value that might be missing (`None`). The last line shows a Rust optimization: a `Box` is never null, so `Option` can use the null address to mean `None` and needs no extra space.
 
             ## How a Vec grows
             When you `push` onto a full `Vec`, there is no room in its heap block, and the bytes right after the block may belong to something else. So the vector:
@@ -82,7 +82,7 @@ static partial class Curriculum
             ## Alignment and padding
             Processors read memory fastest, and on some hardware only correctly, when a value starts at an address that is a multiple of its size. That requirement is the type's **alignment**: a `u64` must start at a multiple of 8, a `u32` at a multiple of 4, a `u8` anywhere. `std::mem::align_of::<T>()` reports it.
 
-            A struct is aligned like its most demanding field, and its fields must each be aligned too. When a small field is followed by a large one, the compiler inserts unused **padding** bytes so the large one starts on a valid address. The struct's total size is also rounded up to a multiple of its alignment, so that in an array, every element starts aligned.
+            A **struct** groups several named fields into one value, stored one after another in memory (the structs and enums lesson, later in this course, teaches the syntax in full; here we only care how the fields sit in memory). A struct is aligned like its most demanding field, and its fields must each be aligned too. When a small field is followed by a large one, the compiler inserts unused **padding** bytes so the large one starts on a valid address. The struct's total size is also rounded up to a multiple of its alignment, so that in an array, every element starts aligned.
 
             Rust's default layout is free to **reorder fields** to minimize padding, so you usually don't have to think about this. But when the layout must be exact, because the struct is shared with C code, written byte-for-byte to a file, or sent over a network, you mark it `#[repr(C)]`. That tells the compiler: keep the fields in the order I wrote them, with C's padding rules. Now field order is your job:
 
@@ -209,7 +209,7 @@ static partial class Curriculum
             A function that takes a value by value (`name: String`, no `&`) is announcing in its signature: *I'm taking responsibility for this.* A function that returns a value is handing responsibility back.
 
             ## Copy types
-            Some types are cheap and safe to duplicate bit-for-bit because they own no heap memory or other resources: integers, floats, `bool`, `char`, shared references (`&T`), and tuples or arrays made only of those. These types implement the **`Copy`** trait, and assigning them copies instead of moving, so the original stays usable:
+            Some types are cheap and safe to duplicate bit-for-bit because they own no heap memory or other resources: integers, floats, `bool`, `char`, shared references (`&T`), and tuples or arrays made only of those. These types implement the **`Copy`** trait (a trait is a named capability a type can have; the traits lesson, later, covers them), and assigning them copies instead of moving, so the original stays usable:
 
             ```rust
             let a: u32 = 5;
@@ -232,7 +232,7 @@ static partial class Curriculum
 
             This pattern is called **RAII** ("resource acquisition is initialization"): acquire the resource when you create the value, release it when the value goes away. In C# you'd write `using var file = ...;` and hope everyone remembers to. In Rust it's the default for every type, and you cannot forget.
 
-            You can write your own destructor by implementing the `Drop` trait:
+            You can write your own destructor by implementing the `Drop` trait. The example below uses `struct` and `impl`, which the structs and traits lessons teach properly later. For now, read `impl Drop for Lease { fn drop(&mut self) { ... } }` as "when a `Lease` goes away, run this code":
 
             ```rust
             struct Lease {
@@ -274,7 +274,7 @@ static partial class Curriculum
             - Holding a resource (a lock, a file, a connection) in a variable that lives far longer than needed. Put it in a smaller block, or `drop` it explicitly.
 
             ## Try it locally
-            1. Create the `Lease` type with a `Drop` that prints its name. Make three leases in `main` and predict the order of the messages before running.
+            1. Copy the `Lease` type above, with its `Drop` that prints its name. Make three leases in `main` and predict the order of the messages before running.
             2. Pass one lease to a function that takes it by value, and see its message print when that function returns.
             3. Print `text.as_ptr()` before and after `shout`, then change `shout` to use `to_uppercase` and compare.
             4. Try to use a moved `String` and read the whole E0382 message, including where it says the move happened.
@@ -303,9 +303,9 @@ static partial class Curriculum
         Exercise = new Exercise(
             ExerciseKind.Code,
             "Track ownership with Drop",
-            "Implement `Drop` so the grader can watch exactly when each `Lease` is cleaned up, then write functions that take, choose between, and hand back owned values. The grader provides `fn record_drop(name: &str)`; don't define it, and don't write a `main` function.",
+            "The starter gives `Lease` a `Drop` implementation, so the grader can watch exactly when each lease is cleaned up (writing your own `Drop` comes later, with traits). Your job is the ownership: write functions that take, choose between, and hand back owned values. The grader provides `fn record_drop(name: &str)`; don't define it, and don't write a `main` function.",
             [
-                "`struct Lease { name: String }` with an `impl Drop for Lease` that calls `record_drop(&self.name)`",
+                "`Lease` and its `Drop` implementation are already in the starter; leave them as they are",
                 "`fn hand_over(lease: Lease) -> usize` takes ownership and returns the name's length; the lease must be dropped when the function returns",
                 "`fn keep_longest(a: Lease, b: Lease) -> Lease` returns the lease with the longer name (`a` on a tie); the other one is dropped before returning",
                 "`fn shout(name: String) -> String` returns the text in ASCII uppercase **using the same allocation** it was given, without building a new `String`",
@@ -317,7 +317,12 @@ static partial class Curriculum
                 name: String,
             }
 
-            // impl Drop for Lease { ... }
+            // Given: Rust calls this automatically whenever a Lease is cleaned up.
+            impl Drop for Lease {
+                fn drop(&mut self) {
+                    record_drop(&self.name);
+                }
+            }
 
             fn hand_over(lease: Lease) -> usize {
                 todo!()
@@ -333,7 +338,7 @@ static partial class Curriculum
             """,
             null,
             [],
-            "`impl Drop for Lease { fn drop(&mut self) { record_drop(&self.name); } }`. Ownership does the rest: `hand_over` drops its lease at its closing brace, and `keep_longest` drops whichever value it doesn't return. For `shout`, make the parameter `mut name: String`, call `name.make_ascii_uppercase()`, and return `name`; `to_uppercase()` would allocate a new String.",
+            "Ownership does the work: `hand_over` drops its lease at its closing brace, and `keep_longest` drops whichever value it doesn't return. For `shout`, make the parameter `mut name: String`, call `name.make_ascii_uppercase()`, and return `name`; `to_uppercase()` would allocate a new String.",
             ["Drop runs at the end of each scope, in reverse order", "A function that takes ownership drops the value", "Only the returned lease survives", "The returned String reuses its allocation"]),
     };
 
@@ -348,7 +353,11 @@ static partial class Curriculum
 
             ```rust
             fn total_len(names: &[String]) -> usize {
-                names.iter().map(|name| name.len()).sum()
+                let mut total = 0;
+                for name in names {
+                    total += name.len(); // each `name` is a shared borrow of one String
+                }
+                total
             }
 
             let names = vec![String::from("ada"), String::from("grace")];
@@ -364,7 +373,8 @@ static partial class Curriculum
 
             ```rust
             fn add_suffix(names: &mut [String], suffix: &str) {
-                for name in names.iter_mut() {
+                for name in names {
+                    // `names` is a mutable borrow, so each `name` is one too
                     name.push_str(suffix);
                 }
             }
@@ -444,7 +454,7 @@ static partial class Curriculum
             The returned `&str` points into the caller's text. No new string is created: the word is never copied. As long as the caller keeps `text` alive and unchanged, the word stays valid, and the compiler checks that.
 
             ## Three ways to loop over a collection
-            Ownership and borrowing show up directly in `for` loops:
+            Ownership and borrowing show up directly in `for` loops. (The `.iter()`, `.iter_mut()` and `.into_iter()` spellings in brackets are the same three choices written as method calls; the iterators lesson covers them.)
 
             - `for name in &names` (or `names.iter()`): each item is a `&String`. The list is only read.
             - `for name in &mut names` (or `names.iter_mut()`): each item is a `&mut String` you can change in place.
@@ -509,7 +519,7 @@ static partial class Curriculum
             """,
             null,
             [],
-            "Read the E0502 error for `first_and_push`: the shared borrow `first` is still alive when `push` needs a mutable one. Copy the `i32` out with `let first = values[0];` instead of borrowing it. For `add_suffix`, loop with `names.iter_mut()` and `push_str`. For `longest_word`, only replace the best word when a new one is strictly longer, so the first wins ties.",
+            "Read the E0502 error for `first_and_push`: the shared borrow `first` is still alive when `push` needs a mutable one. Copy the `i32` out with `let first = values[0];` instead of borrowing it. For `total_len`, loop over `names` and add up each `name.len()`. For `add_suffix`, loop with `for name in names` (each `name` is a mutable borrow) and `push_str`. For `longest_word`, only replace the best word when a new one is strictly longer, so the first wins ties.",
             ["Shared borrows leave the caller's data usable", "A mutable borrow changes data in place", "The borrow conflict is fixed without changing behavior", "The longest word borrows from the text"]),
     };
 

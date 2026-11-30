@@ -256,19 +256,14 @@ fn main() {
     assert_eq!(add_points(10, 5), 15, "add_points adds normally");
     assert_eq!(add_points(250, 10), 255, "add_points stops at 255 instead of overflowing");
     assert_eq!(add_points(255, 255), 255, "add_points stays at the maximum");
-    assert_eq!(checked_total(0, 0, 0), Some(0), "zero amounts total zero");
-    assert_eq!(checked_total(1_000, 2_500, 99), Some(3_599), "checked_total adds the three amounts");
-    assert_eq!(checked_total(u32::MAX, 1, 0), None, "checked_total reports overflow in the first addition as None");
-    assert_eq!(checked_total(u32::MAX - 1, 1, 1), None, "checked_total reports overflow in the second addition as None");
-    assert_eq!(checked_total(1, u32::MAX, 0), None, "the order of the amounts does not hide an overflow");
-    assert_eq!(checked_total(u32::MAX - 1, 1, 0), Some(u32::MAX), "the largest u32 still fits");
-    assert_eq!(checked_total(0, 0, u32::MAX), Some(u32::MAX), "a large last amount still fits");
-    assert_eq!(to_byte(0), Some(0), "0 fits in a u8");
-    assert_eq!(to_byte(200), Some(200), "200 fits in a u8");
-    assert_eq!(to_byte(255), Some(255), "255 is the largest u8");
-    assert_eq!(to_byte(256), None, "256 does not fit in a u8");
-    assert_eq!(to_byte(300), None, "300 must be refused, not truncated to 44");
-    assert_eq!(to_byte(-1), None, "negative numbers do not fit in a u8");
+    assert_eq!(midpoint(10, 20), 15, "midpoint averages two values");
+    assert_eq!(midpoint(200, 100), 150, "midpoint must not overflow when the sum passes 255");
+    assert_eq!(midpoint(255, 255), 255, "midpoint of the largest values is the largest value");
+    assert_eq!(midpoint(254, 255), 254, "midpoint rounds down");
+    assert_eq!(midpoint(0, 0), 0, "midpoint of zero is zero");
+    assert_eq!(average_cents(1_000, 4), 250.0, "average_cents divides the total by the count");
+    assert_eq!(average_cents(1, 2), 0.5, "average_cents keeps the fraction instead of rounding down");
+    assert_eq!(average_cents(10_000_000_000, 4), 2_500_000_000.0, "average_cents handles totals bigger than a u32");
     assert_eq!(next_tick(41), 42, "next_tick counts up");
     assert_eq!(next_tick(u16::MAX), 0, "next_tick wraps from 65535 to 0");
     println!("PATHWAY_TEST_PASS");
@@ -321,7 +316,7 @@ fn main() {
     assert_eq!(initials("  grace   brewster  hopper "), "GBH", "extra spaces are ignored");
     assert_eq!(initials("émile zola"), "ÉZ", "accented letters are uppercased, not dropped");
     assert_eq!(initials(""), "", "no words, no initials");
-    assert_eq!(word_frequencies("the cat and the hat. The end"), pairs(&[("the", 3), ("and", 1), ("cat", 1), ("end", 1), ("hat", 1)]), "counts ignore case and punctuation; ties sort alphabetically");
+    assert_eq!(word_frequencies("the cat and the hat. The end"), pairs(&[("and", 1), ("cat", 1), ("end", 1), ("hat", 1), ("the", 3)]), "counts ignore case and punctuation; words come back in alphabetical order");
     assert_eq!(word_frequencies("Go, go, GO!"), pairs(&[("go", 3)]), "the same word in different cases is one word");
     assert_eq!(word_frequencies("  ... "), pairs(&[]), "punctuation alone is not a word");
     println!("PATHWAY_TEST_PASS");
@@ -2324,9 +2319,16 @@ fn main() {
     drop(other_view);
     assert_eq!(std::rc::Rc::strong_count(&roster), 1, "dropping a handle lowers the count");
 
-    assert_eq!(count_in_threads(4, 1_000), 4_000, "all threads add to one shared counter");
-    assert_eq!(count_in_threads(1, 7), 7, "one thread counts on its own");
-    assert_eq!(count_in_threads(0, 10), 0, "no threads count nothing");
+    let counter = new_counter();
+    let other_handle = std::sync::Arc::clone(&counter);
+    assert_eq!(*counter.lock().unwrap(), 0, "a new counter starts at zero");
+    assert_eq!(add_to_counter(&counter, 5), 5, "add_to_counter returns the new total");
+    assert_eq!(add_to_counter(&other_handle, 7), 12, "a clone of the Arc updates the same counter");
+    assert_eq!(*counter.lock().unwrap(), 12, "every handle sees the shared total");
+    assert_eq!(std::sync::Arc::strong_count(&counter), 2, "the counter is shared, not copied");
+    let separate = new_counter();
+    assert_eq!(add_to_counter(&separate, 1), 1, "each new_counter is independent");
+    assert_eq!(*counter.lock().unwrap(), 12, "a different counter does not change this one");
     println!("PATHWAY_TEST_PASS");
 }
 ` },

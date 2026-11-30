@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 fn char_count(text: &str) -> usize {
     let mut count = 0;
@@ -11,25 +11,30 @@ fn char_count(text: &str) -> usize {
 fn initials(name: &str) -> String {
     let mut result = String::new();
     for word in name.split_whitespace() {
-        if let Some(first) = word.chars().next() {
-            for upper in first.to_uppercase() {
-                result.push(upper);
-            }
-        }
+        let first = word.chars().next().unwrap();
+        result.extend(first.to_uppercase());
     }
     result
 }
 
 fn word_frequencies(text: &str) -> Vec<(String, usize)> {
-    // A BTreeMap keeps words in alphabetical order, so a stable sort by count is enough.
-    let mut counts = BTreeMap::new();
+    // A HashMap has no order, so collect the words and sort them before returning.
+    let mut counts: HashMap<String, usize> = HashMap::new();
     for raw in text.split_whitespace() {
-        let word: String = raw.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+        let word = raw.trim_matches(['.', ',', '!', '?', ';', ':']).to_lowercase();
         if !word.is_empty() {
-            *counts.entry(word).or_insert(0usize) += 1;
+            *counts.entry(word).or_insert(0) += 1;
         }
     }
-    let mut pairs: Vec<(String, usize)> = counts.into_iter().collect();
-    pairs.sort_by(|a, b| b.1.cmp(&a.1));
+    let mut words: Vec<String> = Vec::new();
+    for word in counts.keys() {
+        words.push(word.clone());
+    }
+    words.sort();
+    let mut pairs = Vec::new();
+    for word in words {
+        let count = counts[&word];
+        pairs.push((word, count));
+    }
     pairs
 }

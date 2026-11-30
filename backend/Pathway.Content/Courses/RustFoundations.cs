@@ -163,7 +163,7 @@ static partial class Curriculum
     {
         Title = "Bindings, number types, and overflow",
         Subtitle = "Choose the right number type, make mutation explicit, and decide what happens when a number no longer fits.",
-        Concept = "Every value has a fixed-size type, and every fixed size has a limit. Rust makes you choose what happens at that limit: refuse with `checked_*`, clamp with `saturating_*`, or wrap around with `wrapping_*`. In a debug build, plain arithmetic that overflows stops the program instead of silently producing a wrong number.",
+        Concept = "Every value has a fixed-size type, and every fixed size has a limit. Rust makes you choose what happens at that limit: clamp with `saturating_*`, wrap around with `wrapping_*`, or refuse with `checked_*` (the Option lesson uses that last one). In a debug build, plain arithmetic that overflows stops the program instead of silently producing a wrong number.",
         Body = """
             ## Bindings are immutable by default
             `let` creates a **binding**: a name attached to a value.
@@ -185,11 +185,11 @@ static partial class Curriculum
             **Shadowing** is different from mutation. Writing `let` again with the same name creates a *new* binding that hides the old one, and the new one may even have a different type:
 
             ```rust
-            let port = "8080";            // &str read from a config file
-            let port: u16 = port.parse().unwrap_or(80); // now a number
+            let spaces = "   ";          // a &str of three spaces
+            let spaces = spaces.len();   // now a number: 3
             ```
 
-            This is common when converting a value step by step, and avoids names like `port_str` and `port_num`. (`unwrap_or(80)` means "use the parsed number, or 80 if parsing failed"; the Option and Result lesson explains it.)
+            This is common when converting a value step by step, and avoids names like `spaces_text` and `spaces_count`.
 
             Constants use `const`, need a type, and must be computable at compile time: `const MAX_LEARNERS: u32 = 10_000;`. Underscores in number literals are just for readability.
 
@@ -233,33 +233,26 @@ static partial class Curriculum
 
             So when overflow is *possible*, don't leave it to plain arithmetic. Say what you want:
 
-            - **`checked_add`** (and `checked_sub`, `checked_mul`...) returns an `Option`: `Some(result)` if it fits, `None` if not. Use it when overflow means the input is invalid. `200u8.checked_add(100)` is `None`.
             - **`saturating_add`** clamps to the type's limit. `250u8.saturating_add(10)` is `255`. Use it for counters and levels where "maximum" is a sensible answer.
             - **`wrapping_add`** wraps around on purpose. `255u8.wrapping_add(1)` is `0`. Use it when wrapping is the correct meaning, such as sequence numbers in network protocols, hash calculations and tick counters.
+            - `checked_add` (and `checked_sub`, `checked_mul`...) refuses instead: it answers "here is the result" or "there is no result". That answer is a type called `Option`, which the Option and Result lesson covers in full. Use the checked form when overflow means the input is invalid.
             - `overflowing_add` returns the wrapped value *and* a `bool` saying whether it wrapped.
 
-            `checked_add` returning an `Option` lets you use `?` inside a function that itself returns `Option`. Adding three amounts takes two steps, and either one can overflow:
-
-            ```rust
-            fn total_three(a: u32, b: u32, c: u32) -> Option<u32> {
-                let first_two = a.checked_add(b)?;  // if this doesn't fit, return None right here
-                first_two.checked_add(c)            // the last step's Option is the answer
-            }
-            ```
-
-            `?` on an `Option` means "if this is `None`, return `None` from the function now; otherwise unwrap the value inside `Some` and keep going".
+            Pick by asking what the number *means*. A score that tops out at 255 should clamp. A tick counter in a network protocol should wrap. A money total that no longer fits is an error, and that is the checked form's job.
 
             ## Converting between number types
             Rust never converts number types implicitly; `let x: u64 = some_u32;` is an error. You have two tools, and the difference matters.
 
             - **`as`** always succeeds, and silently changes the value if it doesn't fit. `300i32 as u8` is `44`, because only the lowest 8 bits are kept (300 is 256 + 44). `-1i32 as u8` is `255`. `3.9f64 as u32` is `3`. Use `as` only when you have already proved the value fits, or when truncation is exactly what you want.
-            - **`From`** and **`TryFrom`** are checked. `u64::from(some_u32)` exists only for conversions that can never lose data. When a conversion *might* not fit, `u8::try_from(value)` returns a `Result`: `Ok(byte)` or an error. Add `.ok()` to turn that into an `Option`.
+            - **`From`** is checked at compile time. `u64::from(some_u32)` exists only for conversions that can never lose data, so it cannot silently change a value. For a conversion that *might* not fit, the standard library offers `u8::try_from(value)`, which reports failure instead of truncating; the Option and Result lesson shows how to use it.
 
             ```rust
             let raw: i32 = 300;
             let truncated = raw as u8;              // 44, no warning
-            let checked = u8::try_from(raw).ok();   // None
+            let widened = u16::from(200u8) + 100;   // 300: widen first, then add
             ```
+
+            Widening before you calculate is the everyday fix for overflow: `a as u16 + b as u16` cannot overflow when `a` and `b` are `u8`.
 
             Code review rule of thumb: every `as` between integer types deserves a comment explaining why the value fits.
 
@@ -271,16 +264,15 @@ static partial class Curriculum
 
             ## Try it locally
             1. In a new project, write `let x: u8 = 255; let y = x + 1;` and run `cargo run`. Read the panic message. Then run `cargo run --release` and print `y`.
-            2. Print `300i32 as u8`, `-1i32 as u8` and `u8::try_from(300i32)` side by side.
+            2. Print `300i32 as u8`, `-1i32 as u8` and `3.9f64 as u32` side by side and explain each result.
             3. Try `let total: u64 = 5u32;` and read the compiler's suggestion for converting it.
             """,
         Example = """
             let mut points: u8 = 250;
             points = points.saturating_add(10);      // 255, clamped
             let wrapped = 255u8.wrapping_add(1);     // 0, on purpose
-            let refused = 200u8.checked_add(100);    // None
             let truncated = 300i32 as u8;            // 44: `as` drops bits silently
-            let checked = u8::try_from(300i32).ok(); // None
+            let widened = 200u8 as u16 + 100;        // 300: widen first so nothing overflows
             """,
         Exercise = new Exercise(
             ExerciseKind.Code,
@@ -288,8 +280,8 @@ static partial class Curriculum
             "Write four functions that each make a deliberate choice about overflow or conversion. The grader compiles a debug build, so plain arithmetic that overflows will stop it. Don't write a `main` function.",
             [
                 "`fn add_points(current: u8, earned: u8) -> u8` adds the points but never goes above 255",
-                "`fn checked_total(subtotal: u32, tax: u32, shipping: u32) -> Option<u32>` adds the three amounts, returning `None` if the total doesn't fit in a `u32`",
-                "`fn to_byte(value: i32) -> Option<u8>` returns `Some` only when the value is between 0 and 255; 300 and -1 are `None`, not truncated",
+                "`fn midpoint(a: u8, b: u8) -> u8` returns the average of the two values, rounded down, and must not overflow even for `midpoint(255, 255)`",
+                "`fn average_cents(total_cents: u64, count: u32) -> f64` returns the average amount as a floating-point number (the grader never passes a `count` of 0)",
                 "`fn next_tick(tick: u16) -> u16` adds one, and the tick after 65535 is 0",
             ],
             """
@@ -297,11 +289,11 @@ static partial class Curriculum
                 todo!()
             }
 
-            fn checked_total(subtotal: u32, tax: u32, shipping: u32) -> Option<u32> {
+            fn midpoint(a: u8, b: u8) -> u8 {
                 todo!()
             }
 
-            fn to_byte(value: i32) -> Option<u8> {
+            fn average_cents(total_cents: u64, count: u32) -> f64 {
                 todo!()
             }
 
@@ -311,8 +303,8 @@ static partial class Curriculum
             """,
             null,
             [],
-            "Each function matches one tool from the lesson: `saturating_add`, `checked_add` with `?` after the first of the two additions, `u8::try_from(value).ok()`, and `wrapping_add`. Avoid `as` for `to_byte`: it truncates 300 to 44.",
-            ["Points clamp at the maximum", "Overflowing totals are refused", "Out-of-range values are not truncated", "The tick counter wraps on purpose"]),
+            "Each function matches one tool from the lesson: `saturating_add`, widening with `as u16` before adding and then narrowing back with `as u8`, converting both numbers with `as f64` before dividing, and `wrapping_add`.",
+            ["Points clamp at the maximum", "The midpoint never overflows", "Mixed number types are converted explicitly", "The tick counter wraps on purpose"]),
     };
 
     private static Lesson RustControlFlow(Lesson lesson) => lesson with
@@ -372,12 +364,6 @@ static partial class Curriculum
 
             ### When a catch-all hides bugs
             A catch-all `_` is necessary for numbers, but think about what it catches. An HTTP status code is a `u16`, so it can hold 0 through 65535, yet only 100 through 599 are meaningful. If the last arm is `_ => "server error"`, a corrupted value like 42 or 600 is misreported as a server error. Make the meaningful ranges explicit and give the catch-all an honest name such as `"invalid"`.
-
-            ## if let and let else
-            When you only care about one pattern, a full `match` is noisy.
-
-            - `if let` runs a block when the pattern fits: `if let 200..=299 = status { record_success(); }`. It is most useful with `Option` and enums: `if let Some(user) = find_user(id) { ... }`.
-            - `let ... else` binds the pattern or leaves the function: `let Some(user) = find_user(id) else { return Err(NotFound); };`. After that line, `user` is available for the rest of the function. This keeps the "happy path" unindented.
 
             ## Three loops
             **`loop`** repeats forever until you `break`. It is also an expression: `break value` makes the whole loop produce `value`, which is handy for "retry until it works" logic.
@@ -495,7 +481,7 @@ static partial class Curriculum
 
             Everyday text methods (all return new values or views; none change the original):
 
-            - `trim()`, `trim_start()`, `trim_end()` remove whitespace. `trim_matches(|c: char| !c.is_alphanumeric())` removes any characters you choose from both ends.
+            - `trim()`, `trim_start()`, `trim_end()` remove whitespace. `trim_matches(['.', ',', '!', '?'])` removes any of the listed characters from both ends.
             - `split_whitespace()` splits on runs of spaces, tabs and newlines, skipping empty pieces. `split(',')` splits on an exact separator and *keeps* empty pieces. `lines()` splits on line endings.
             - `split_once('=')` returns `Some((before, after))` for the first `=`, or `None`.
             - `to_lowercase()` and `to_uppercase()` return a new `String`. They are Unicode-aware: `"ÉCOLE".to_lowercase()` is `"école"`. On a single `char`, `to_uppercase()` returns an *iterator*, because some characters uppercase to more than one (`'ß'` becomes `"SS"`).
@@ -545,13 +531,7 @@ static partial class Curriculum
 
             **A `HashMap` has no order.** Iterating it can produce keys in any order, and the order differs between runs on purpose: Rust randomizes hashing to resist attacks where someone sends keys designed to collide. If output order matters, as in reports, API responses, and tests, either collect into a `Vec` and sort it, or use **`BTreeMap`**, which keeps keys sorted at a small cost in speed.
 
-            Sorting by more than one rule uses `sort_by` with a comparison. To sort word counts highest first, then alphabetically:
-
-            ```rust
-            pairs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-            ```
-
-            Read it as: compare the counts in reverse (`b` before `a` gives highest first); if they're equal, compare the words normally. `|a, b| ...` is a **closure**, a small unnamed function, covered fully in the iterators lesson.
+            `BTreeMap` is used exactly like `HashMap`: `BTreeMap::new()`, `insert`, `get`, and the same entry API. Looping over it with `for (word, count) in map` visits the keys in alphabetical order. Sorting by anything other than the key (for example "highest count first") takes a comparison function, which the iterators and closures lesson covers.
 
             Also in `std::collections`: `HashSet` (unique values, fast "have I seen this?"), `BTreeSet` (sorted unique values) and `VecDeque` (a queue you can push and pop at both ends).
 
@@ -564,7 +544,7 @@ static partial class Curriculum
             ## Try it locally
             1. Print `len()` and `chars().count()` for `"hello"`, `"héllo"` and `"日本語"`.
             2. Try `&"héllo"[0..2]` and read the panic message about character boundaries.
-            3. Count the words in a paragraph with the entry API, print the map twice in separate runs, and notice the order change. Then sort it.
+            3. Count the words in a paragraph with the entry API, print the map twice in separate runs, and notice the order change. Then switch from `HashMap` to `BTreeMap` and print it again.
             """,
         Example = """
             use std::collections::HashMap;
@@ -577,8 +557,7 @@ static partial class Curriculum
             for word in "the cat and the hat".split_whitespace() {
                 *counts.entry(word.to_string()).or_insert(0) += 1;
             }
-            let mut pairs: Vec<_> = counts.into_iter().collect();
-            pairs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            // `counts` is a HashMap, so its order is unspecified; a BTreeMap would be sorted.
             """,
         Exercise = new Exercise(
             ExerciseKind.Code,
@@ -587,10 +566,10 @@ static partial class Curriculum
             [
                 "`fn char_count(text: &str) -> usize` returns the number of characters, so `\"héllo\"` is 5 and `\"日本語\"` is 3",
                 "`fn initials(name: &str) -> String` returns the uppercased first character of each word, ignoring extra spaces: `\"émile zola\"` gives `ÉZ`",
-                "`fn word_frequencies(text: &str) -> Vec<(String, usize)>` counts lowercased words with punctuation trimmed from both ends, skips empty words, and sorts by count (highest first), then alphabetically",
+                "`fn word_frequencies(text: &str) -> Vec<(String, usize)>` counts lowercased words with any of `. , ! ? ; :` trimmed from both ends, skips empty words, and returns the pairs in alphabetical order of the word",
             ],
             """
-            use std::collections::HashMap;
+            use std::collections::BTreeMap;
 
             fn char_count(text: &str) -> usize {
                 todo!()
@@ -606,8 +585,8 @@ static partial class Curriculum
             """,
             null,
             [],
-            "`chars().count()` counts characters. For initials, loop over `split_whitespace()`, take `word.chars().next()`, and push every `char` from `first.to_uppercase()` onto a `String`. For frequencies, `trim_matches(|c: char| !c.is_alphanumeric())` then `to_lowercase()`, count with `entry(word).or_insert(0)`, collect the map into a `Vec`, and sort with `sort_by` as shown in the lesson.",
-            ["Characters are counted, not bytes", "Initials work for accented names", "Word counts ignore case and punctuation and sort predictably"]),
+            "`chars().count()` counts characters. For initials, loop over `split_whitespace()`, take `word.chars().next()`, and push every `char` from `first.to_uppercase()` onto a `String`. For frequencies, `trim_matches(['.', ',', '!', '?', ';', ':'])` then `to_lowercase()`, count in a `BTreeMap` with `entry(word).or_insert(0)`, and loop over the map with `for (word, count) in counts`, pushing each pair onto a `Vec`.",
+            ["Characters are counted, not bytes", "Initials work for accented names", "Word counts ignore case and punctuation and come back in alphabetical order"]),
     };
 
     private static Lesson RustOptionResult(Lesson lesson) => lesson with
@@ -654,12 +633,17 @@ static partial class Curriculum
             ```
 
             - `unwrap_or(default)`: the value, or a fallback.
-            - `unwrap_or_else(|| compute())`: the fallback is only computed when needed.
             - `unwrap_or_default()`: the type's default (0, empty string, empty list).
-            - `map(|v| ...)`: transform the value if there is one, leave `None` alone. `Some(3).map(|n| n * 2)` is `Some(6)`.
-            - `and_then(|v| ...)`: like `map`, for a step that itself returns an `Option`, so you don't end up with `Some(Some(x))`.
-            - `ok_or(error)` / `ok_or_else(|| error)`: convert to a `Result`, giving absence an explanation.
+            - `ok_or(error)`: convert to a `Result`, giving absence an explanation.
             - `is_some()`, `is_none()`: just ask.
+
+            A few more methods (`map`, `and_then`, `unwrap_or_else`, `ok_or_else`) take a small inline function called a **closure** as an argument. The iterators and closures lesson, two lessons from now, teaches them. Until then, a `match` does the same job and says exactly what happens.
+
+            ## if let and let else
+            When you only care about one pattern, a full `match` is noisy.
+
+            - `if let` runs a block when the pattern fits: `if let Some(user) = find_user(id) { ... }`. It also works with plain values, as in `if let 200..=299 = status { record_success(); }`.
+            - `let ... else` binds the pattern or leaves the current block: `let Some(user) = find_user(id) else { return None; };`. After that line, `user` is available for the rest of the function. This keeps the "happy path" unindented. In a loop, the `else` branch can be `continue`.
 
             And `unwrap()`: returns the value, or **panics** (stops the program) if it's `None`. `expect("message")` is the same with a better crash message. These are appropriate in tests, in quick experiments, and when an earlier line has *proved* the value is present. In code that handles real input, an `unwrap` is a crash waiting for the right input.
 
@@ -677,11 +661,16 @@ static partial class Curriculum
 
             Compare with exceptions. In C# a method's signature doesn't say whether or how it can fail; you find out from documentation, or in production. In Rust a function returning `Result` announces in its signature that it can fail and what the error looks like, and the caller cannot reach the value without handling `Err`. Rust also warns if you call a function returning `Result` and ignore it entirely.
 
-            The same methods exist on `Result`: `match`, `if let Ok(v)`, `unwrap_or`, `map`, `and_then`, plus `map_err(|e| ...)`, which converts the error into a different error type, often a friendlier one:
+            The same tools exist on `Result`: `match`, `if let Ok(v)`, `unwrap_or` and `unwrap()`. To turn a failure into a friendlier one, match on it:
 
             ```rust
-            let port: u16 = raw.parse().map_err(|_| format!("invalid port: {raw}"))?;
+            let port: u16 = match raw.parse() {
+                Ok(number) => number,
+                Err(_) => return Err(format!("invalid port: {raw}")),
+            };
             ```
+
+            (`_` in `Err(_)` means "there is an error here, and I don't need its contents".)
 
             `.ok()` turns a `Result` into an `Option`, discarding the error. Use it only when the reason genuinely doesn't matter.
 
@@ -690,27 +679,37 @@ static partial class Curriculum
 
             ```rust
             fn port(config: &str) -> Result<u16, String> {
-                let raw = find_setting(config, "port").ok_or_else(|| String::from("missing port"))?;
-                let number = raw.parse::<u16>().map_err(|_| format!("invalid port: {raw}"))?;
-                Ok(number)
+                let raw = find_setting(config, "port").ok_or(String::from("missing port"))?;
+                match raw.parse::<u16>() {
+                    Ok(number) => Ok(number),
+                    Err(_) => Err(format!("invalid port: {raw}")),
+                }
             }
             ```
 
             `expression?` means: if this is `Ok(v)`, continue with `v`; if it's `Err(e)`, **return `Err(e)` from the current function right now**. On an `Option`, `?` returns `None` early. Two rules follow:
 
             - `?` only works inside a function whose return type can carry that failure. Using `?` on a `Result` inside a function that returns `u16` is an error, because there's nowhere to send the `Err`.
-            - The error types must line up. Above, `map_err` converts the parse error into a `String` so it matches the function's `Result<u16, String>`.
+            - The error types must line up. Above, `ok_or` turns the missing value into a `String` error, so it matches the function's `Result<u16, String>`.
 
             The errors lesson that follows builds proper error *types* (enums instead of `String`) and shows how `?` converts between them automatically. A `String` error is fine while learning.
 
-            ## Collecting results
-            A common task is "parse every item, and fail if any one is bad". Iterators can collect into a `Result` directly:
+            ## Checked arithmetic and conversions
+            The number lesson showed that arithmetic can overflow and that you choose what happens. The "refuse" choice is an `Option`. `checked_add` returns `Some(sum)` when the result fits and `None` when it does not, so a calculation with several steps can use `?` to give up at the first overflow:
 
             ```rust
-            let numbers: Result<Vec<i32>, _> = inputs.iter().map(|s| s.trim().parse::<i32>()).collect();
+            fn total_three(a: u32, b: u32, c: u32) -> Option<u32> {
+                let first_two = a.checked_add(b)?;  // if this doesn't fit, return None right here
+                first_two.checked_add(c)            // the last step's Option is the answer
+            }
             ```
 
-            The result is `Ok(all_numbers)` if every parse succeeded, or the first `Err`, after which it stops. A plain `for` loop that returns early on the first error does exactly the same thing; use whichever reads more clearly to you.
+            Converting between number types has the same shape. `u8::try_from(value)` returns a `Result`: `Ok(byte)` when the value fits and an error when it does not, instead of silently truncating the way `as` does. `.ok()` turns that into an `Option`:
+
+            ```rust
+            let fits = u8::try_from(200i32).ok();   // Some(200)
+            let refused = u8::try_from(300i32).ok(); // None, not 44
+            ```
 
             ## Option or Result?
             - The value may legitimately not exist, and that's not a problem: `Option`. "No user with that ID" in a lookup.
@@ -725,7 +724,7 @@ static partial class Curriculum
 
             ## Try it locally
             1. Write `let n: u16 = "70000".parse().unwrap();`, run it, and read the panic. Then handle it with `match`.
-            2. Use `?` in `main` by changing its signature to `fn main() -> Result<(), Box<dyn std::error::Error>>` and returning `Ok(())` at the end. Make the parse fail and see what's printed.
+            2. Use `?` in `main` by changing its signature to `fn main() -> Result<(), Box<dyn std::error::Error>>` (read `Box<dyn std::error::Error>` as "any kind of error"; the traits and smart pointers lessons, later, explain how it works) and returning `Ok(())` at the end. Make the parse fail and see what's printed.
             3. Write a lookup that returns `Option`, and call it with `if let`, `unwrap_or` and `let ... else`.
             """,
         Example = """
@@ -740,8 +739,11 @@ static partial class Curriculum
             }
 
             fn port(config: &str) -> Result<u16, String> {
-                let raw = find_setting(config, "port").ok_or_else(|| String::from("missing port"))?;
-                raw.parse::<u16>().map_err(|_| format!("invalid port: {raw}"))
+                let raw = find_setting(config, "port").ok_or(String::from("missing port"))?;
+                match raw.parse::<u16>() {
+                    Ok(number) => Ok(number),
+                    Err(_) => Err(format!("invalid port: {raw}")),
+                }
             }
             """,
         Exercise = new Exercise(
@@ -768,7 +770,7 @@ static partial class Curriculum
             """,
             null,
             [],
-            "In `find_setting`, loop over `config.lines()`, trim each line, `continue` past comments, and use `let Some((name, value)) = line.split_once('=') else { continue };`. In `port`, chain `ok_or_else` and `?`, then `parse::<u16>()` with `map_err`. In `parse_all`, either collect into `Result<Vec<i32>, String>` or loop and `return Err(...)` at the first failure.",
+            "In `find_setting`, loop over `config.lines()`, trim each line, `continue` past comments, and use `let Some((name, value)) = line.split_once('=') else { continue };`. In `port`, use `ok_or` and `?` to get the text, then `match` on `raw.parse::<u16>()`. In `parse_all`, make an empty `Vec`, `match` on each `parse::<i32>()`, `push` the `Ok` values, and `return Err(...)` at the first failure.",
             ["Settings are found, trimmed, and comments ignored", "Missing and invalid ports are errors, not crashes", "One bad number fails the whole list"]),
     };
 }
