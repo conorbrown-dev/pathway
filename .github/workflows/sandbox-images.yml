@@ -8,6 +8,13 @@ name: Sandbox images
 # Publishing uses GitHub OIDC; no Vercel token is stored. It needs a one-time OIDC policy on the
 # Vercel team that trusts this repository and workflow with read-write VCR access, plus these
 # repository variables: VERCEL_TEAM_ID, VERCEL_TEAM_SLUG, VERCEL_SANDBOX_PROJECT_SLUG.
+#
+# The prune job keeps that registry under its image cap (50 per repository on Hobby). Every Vercel
+# deploy of the broker pushes its container to the project's `dockerfile` repository and nothing
+# removes it, so after 50 deploys Vercel refuses the push and the deploy fails. Every 6 hours, after
+# each publish, and on demand, the job deletes all but the newest images in each repository
+# (sandbox-broker/scripts/prune-registry-images.mjs), never one tagged latest. It uses the same OIDC
+# policy, so it needs no token either.
 on:
   pull_request:
     # Grader changes also run here, so every fixture is checked inside the real image.
@@ -22,19 +29,28 @@ on:
   push:
     branches: [main]
     paths: ['sandbox-broker/images/**', '.github/workflows/sandbox-images.yml']
+  schedule:
+    - cron: '17 */6 * * *'
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Prune: only list the images that would be deleted'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   id-token: write
 
 concurrency:
-  group: sandbox-images-${{ github.ref }}
+  # Per event, so a scheduled prune never cancels a publish (or the other way round).
+  group: sandbox-images-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
   image:
     name: ${{ matrix.image }} image
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -100,3 +116,30 @@ jobs:
       - name: Mark the image published
         if: env.PUBLISH == 'true'
         run: echo "::notice::Published ${{ matrix.image }}:latest and ${{ matrix.image }}:${{ github.sha }}"
+
+  prune:
+    name: Prune old registry images
+    needs: image
+    # After a publish, on the schedule, or by hand; only on main, where the OIDC policy applies.
+    if: >-
+      always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      vars.VERCEL_TEAM_ID != '' && needs.image.result != 'failure' && needs.image.result != 'cancelled'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: vcr-prune
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: sandbox-broker/scripts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Delete all but the newest images in each repository
+        run: node sandbox-broker/scripts/prune-registry-images.mjs
+        env:
+          VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID }}
+          VERCEL_PROJECT: ${{ vars.VERCEL_SANDBOX_PROJECT_SLUG || 'pathway-broker' }}
+          VCR_REPOSITORIES: dockerfile,dotnet,rust,node,tools
+          VCR_KEEP: '15'
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
