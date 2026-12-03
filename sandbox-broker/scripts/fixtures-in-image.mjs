@@ -47,19 +47,21 @@ for (const name of solutions) {
   const run = spawnSync('docker', ['run', '--rm', '--network', 'none', '-e', 'RUST_BACKTRACE=0', '-v', `${workspace}:/workspace`, image, LEARNER_WRAPPER, ...fixture.command], { encoding: 'utf8', timeout: 120_000 })
   const elapsed = Date.now() - started
   const output = `${run.stdout ?? ''}${run.stderr ?? ''}`
-  const result = evaluationResult(fixture, run.status ?? 1, output)
-  const ok = result.passed === shouldPass
+  const result = evaluationResult(fixture, run.status ?? 1, output, { stdout: run.stdout ?? '', stderr: run.stderr ?? '' })
+  // A pass must count every check as passed, and a fail must count at least one as failed.
+  const ok = result.passed === shouldPass && (shouldPass ? result.passingTests === result.totalTests : result.passingTests < result.totalTests)
   const slow = shouldPass && elapsed > LIMIT_MS ? ` (over the ${LIMIT_MS} ms sandbox limit)` : ''
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${shouldPass ? 'passes' : 'fails'} as expected in ${elapsed} ms${slow}`)
   if (!ok || slow) {
     failures++
+    console.log(`${result.passingTests}/${result.totalTests} ${result.feedback}`.slice(0, 2_000))
     console.log(output.slice(0, 2_000))
     if (process.env.GITHUB_ACTIONS) console.log(`::error title=${name}::${ok ? 'too slow' : 'unexpected result'} (${elapsed} ms): ${output.replace(/\s+/g, ' ').slice(0, 300)}`)
   }
   timings.push(`${name} ${elapsed} ms`)
   // A *.fail.rs that doesn't compile proves nothing about the grader's checks; list them so a
   // reviewer can confirm each one is meant to be a compile error (e.g. a borrow or no_std failure).
-  if (!shouldPass && /^error(\[E\d{4}\])?: /m.test(output)) compileFailures.push(name)
+  if (!shouldPass && (/^error(\[E\d{4}\])?: /m.test(output) || /didn't compile/.test(result.feedback))) compileFailures.push(name)
 }
 
 console.log(`${solutions.length - failures}/${solutions.length} fixture checks passed`)

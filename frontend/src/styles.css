@@ -29,3 +29,13 @@
 .lesson-body li::marker{color:color-mix(in srgb,var(--accent) 70%,#b9b3c8)}
 .app-dark .lesson-body h3,.app-dark .lesson-body h4{color:#f1ecfb!important}
 
+
+/* Lines a failing exercise result points at (set by CodeEditor). */
+.pathway-failing-line {
+  background: rgba(234, 120, 80, 0.14);
+}
+.pathway-failing-gutter {
+  background: #ea7850;
+  width: 3px !important;
+  margin-left: 3px;
+}

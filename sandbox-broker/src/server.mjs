@@ -80,7 +80,7 @@ async function evaluate(payload, token) {
   try {
     await writeWorkspace(sandbox, fixture.files)
     const { exitCode, stdout, stderr } = await run(sandbox, fixture.command, EXERCISE_TIMEOUT_MS)
-    return evaluationResult(fixture, exitCode, boundedOutput(stdout, stderr))
+    return evaluationResult(fixture, exitCode, boundedOutput(stdout, stderr), { stdout: stdout.slice(0, 400_000), stderr: stderr.slice(0, 400_000) })
   } finally {
     await sandbox.stop().catch(() => undefined)
   }

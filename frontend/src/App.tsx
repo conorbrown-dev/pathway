@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import Editor, { loader } from "@monaco-editor/react";
+import Editor, { loader, type OnMount } from "@monaco-editor/react";
 import "./onboarding.css";
 import { ExperienceHub } from "./ExperienceHub";
 import { getAnonymousLearnerId, trackActivity, trackActivityOnce } from "./analytics";
@@ -195,6 +195,16 @@ type Result = {
   codeReview?: CodeReview;
   workedSolution?: string;
   circuitReading?: { value?: number | null; unit: string; display: string };
+  checks?: CheckResult[];
+};
+/** One part of an exercise (usually one function the learner wrote) and how its checks went. */
+type CheckResult = {
+  name: string;
+  passed: boolean;
+  line?: number | null;
+  details: string[];
+  passingChecks: number;
+  totalChecks: number;
 };
 type HookPlaygroundResult = {
   matcherMatched: boolean;
@@ -3010,6 +3020,8 @@ function ExercisePanel({
   allowNext?: boolean;
 }) {
   const e = lesson.exercise;
+  const [focusLine, setFocusLine] = useState<{ line: number; at: number } | null>(null);
+  const checks = result?.checks ?? [];
   const language = lesson.slug.startsWith("react-")
     ? "TypeScript"
     : lesson.slug.startsWith("vim-")
@@ -3099,6 +3111,10 @@ function ExercisePanel({
           setCode={setCode}
           onReset={onReset}
           language={language}
+          markers={checks
+            .filter((check) => !check.passed && check.line)
+            .map((check) => ({ line: check.line!, message: `${check.name}: ${check.details[0] ?? "needs a fix"}` }))}
+          focusLine={focusLine}
         />
       )}
       <div className="my-5 flex items-center gap-3">
@@ -3130,9 +3146,17 @@ function ExercisePanel({
               {result.passingTests} / {result.totalTests}
             </span>
           </div>
-          <p className="px-3.5 py-3 text-xs leading-relaxed text-[#526157]">
-            {result.feedback}
-          </p>
+          {checks.length > 0 ? (
+            <CheckList
+              feedback={result.feedback}
+              checks={checks}
+              onShowLine={(line) => setFocusLine({ line, at: Date.now() })}
+            />
+          ) : (
+            <p className="whitespace-pre-line px-3.5 py-3 text-xs leading-relaxed text-[#526157]">
+              {result.feedback}
+            </p>
+          )}
         </div>
       )}
       {passed && result?.workedSolution && (
@@ -3353,17 +3377,137 @@ function CircuitLab({
   );
 }
 
+/** Text with `backtick` spans shown as code. */
+function InlineCode({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(`[^`\n]+`)/).map((part, index) =>
+        part.length > 2 && part.startsWith("`") && part.endsWith("`") ? (
+          <code key={index} className="rounded bg-[#efe9df] px-1 py-px font-mono text-[11px] text-[#3d4741]">
+            {part.slice(1, -1)}
+          </code>
+        ) : (
+          <span key={index}>{part}</span>
+        ),
+      )}
+    </>
+  );
+}
+
+/** Per-function results: which part of the exercise passed, which needs a fix and why. */
+function CheckList({
+  feedback,
+  checks,
+  onShowLine,
+}: {
+  feedback: string;
+  checks: CheckResult[];
+  onShowLine: (line: number) => void;
+}) {
+  const summary = feedback.split("\n")[0];
+  const outputAt = feedback.indexOf("\nProgram output:\n");
+  const output = outputAt >= 0 ? feedback.slice(outputAt + "\nProgram output:\n".length) : "";
+  const ordered = [...checks.filter((check) => !check.passed), ...checks.filter((check) => check.passed)];
+  return (
+    <div className="px-3.5 py-3 text-xs leading-relaxed text-[#526157]">
+      <p>
+        <InlineCode text={summary} />
+      </p>
+      <ul className="mt-2.5 space-y-2" aria-label="Results by function">
+        {ordered.map((check) => (
+          <li
+            key={check.name}
+            className={`rounded border px-2.5 py-2 ${check.passed ? "border-[#dce7de] bg-white/60" : "border-[#f2c7ba] bg-white"}`}
+          >
+            <div className="flex items-center gap-2">
+              <span className={check.passed ? "text-[#16835d]" : "text-[#ca5638]"} aria-hidden>
+                {check.passed ? "✓" : "✗"}
+              </span>
+              <code className="font-mono text-[11.5px] font-bold text-[#2f3a33]">{check.name}</code>
+              {check.line ? (
+                <button
+                  type="button"
+                  onClick={() => onShowLine(check.line!)}
+                  className="text-[11px] text-[#5d886f] underline decoration-dotted underline-offset-2 hover:text-[#2f6b4f]"
+                  title="Show this line in the editor"
+                >
+                  line {check.line}
+                </button>
+              ) : null}
+              {check.totalChecks > 0 && (
+                <span className={`ml-auto text-[11px] ${check.passed ? "text-[#21815f]" : "text-[#c55a3d]"}`}>
+                  {check.passingChecks} / {check.totalChecks}
+                  <span className="sr-only">{check.passed ? " passed" : " checks passed"}</span>
+                </span>
+              )}
+            </div>
+            {!check.passed && check.details.length > 0 && (
+              <ul className="mt-1.5 list-disc space-y-1 pl-5">
+                {check.details.map((detail, index) => (
+                  <li key={index}>
+                    <InlineCode text={detail} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ul>
+      {output && (
+        <details className="mt-2.5">
+          <summary className="cursor-pointer text-[11px] font-bold text-[#47554d]">Program output</summary>
+          <pre className="mt-1.5 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-[#252b28] p-2 font-mono text-[11px] text-[#dce6de]">{output}</pre>
+        </details>
+      )}
+    </div>
+  );
+}
+
+type EditorInstance = Parameters<OnMount>[0];
+
 function CodeEditor({
   code,
   setCode,
   onReset,
   language,
+  markers = [],
+  focusLine = null,
 }: {
   code: string;
   setCode: (v: string) => void;
   onReset: () => void;
   language: "C#" | "Python" | "Rust" | "Shell" | "TypeScript" | "SQL" | "Plaintext";
+  markers?: { line: number; message: string }[];
+  focusLine?: { line: number; at: number } | null;
 }) {
+  const editorRef = useRef<EditorInstance | null>(null);
+  const decorationsRef = useRef<ReturnType<EditorInstance["createDecorationsCollection"]> | null>(null);
+  const markerKey = JSON.stringify(markers);
+  const [mounted, setMounted] = useState(false);
+  // Mark the lines a failing result points at; decorations move with the learner's edits.
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    decorationsRef.current?.clear();
+    decorationsRef.current = editor.createDecorationsCollection(
+      markers.map((marker) => ({
+        range: { startLineNumber: marker.line, startColumn: 1, endLineNumber: marker.line, endColumn: 1 },
+        options: {
+          isWholeLine: true,
+          className: "pathway-failing-line",
+          linesDecorationsClassName: "pathway-failing-gutter",
+          hoverMessage: { value: marker.message },
+        },
+      })),
+    );
+  }, [markerKey, mounted]);
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || !focusLine) return;
+    editor.revealLineInCenter(focusLine.line);
+    editor.setPosition({ lineNumber: focusLine.line, column: 1 });
+    editor.focus();
+  }, [focusLine]);
   const isPython = language === "Python";
   const isRust = language === "Rust";
   const isShell = language === "Shell";
@@ -3400,6 +3544,10 @@ function CodeEditor({
         theme="vs-dark"
         value={code}
         onChange={(value) => setCode(value ?? "")}
+        onMount={(editor) => {
+          editorRef.current = editor;
+          setMounted(true);
+        }}
         options={{
           automaticLayout: true,
           minimap: { enabled: false },

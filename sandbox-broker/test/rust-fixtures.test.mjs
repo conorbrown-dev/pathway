@@ -27,7 +27,7 @@ function grade(slug, code) {
   // The fixture's command targets /workspace inside the sandbox; point it at the temporary copy.
   const command = fixture.command.map(part => part.replaceAll('/workspace', workspace))
   const result = spawnSync(command[0], command.slice(1), { encoding: 'utf8', env: { ...process.env, RUST_BACKTRACE: '0' }, timeout: 60_000 })
-  return { ...evaluationResult(fixture, result.status ?? 1, `${result.stdout}${result.stderr}`), output: `${result.stdout}${result.stderr}` }
+  return { ...evaluationResult(fixture, result.status ?? 1, `${result.stdout}${result.stderr}`, { stdout: result.stdout, stderr: result.stderr }), output: `${result.stdout}${result.stderr}` }
 }
 
 const solutions = readdirSync(solutionsDir).filter(name => name.endsWith('.rs')).sort()
@@ -46,6 +46,14 @@ for (const name of solutions) {
   const crateSkip = needsCrates && !hasPathwayRustc ? 'needs the rust image (run by scripts/fixtures-in-image.mjs)' : false
   test(`${slug}: ${name} ${shouldPass ? 'passes' : 'fails'}`, { skip: skip || crateSkip }, () => {
     const result = grade(slug, readFileSync(join(solutionsDir, name), 'utf8'))
-    assert.equal(result.passed, shouldPass, result.output.slice(0, 2_000))
+    assert.equal(result.passed, shouldPass, `${result.feedback}\n${result.output}`.slice(0, 2_000))
+    // The counter agrees with the outcome: every check passes, or at least one is shown failing.
+    if (shouldPass) assert.equal(result.passingTests, result.totalTests, result.feedback)
+    else {
+      assert.ok(result.passingTests < result.totalTests, result.feedback)
+      // A failing function explains itself; when nothing ran, the message alone says what to fix.
+      if (result.checks.length) assert.ok(result.checks.some(check => !check.passed && check.details.length > 0), `a failing part explains itself: ${result.feedback}`)
+      else assert.ok(result.feedback.trim(), 'a run that never reached the checks still says why')
+    }
   })
 }
