@@ -1,7 +1,7 @@
-// Deletes old images from the pathway-broker project's Vercel Container Registry, so its
-// repositories stay under the plan's image cap (50 per repository on Hobby).
+// Deletes old images from one Vercel project's Container Registry (the broker's or the API's), so
+// its repositories stay under the plan's image cap (50 per repository on Hobby).
 //
-// Why: every Vercel deploy of the broker (each push to any branch) pushes its container to the
+// Why: every Vercel deploy of the broker or the API (each push to any branch) pushes its container to the
 // `dockerfile` repository and never removes it. Once that repository holds 50 images, Vercel
 // refuses the next push and the deploy fails with "repository has reached the maximum allowed
 // number of images". The sandbox image repositories (dotnet, rust, node, tools) grow the same

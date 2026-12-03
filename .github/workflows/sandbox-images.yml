@@ -9,12 +9,14 @@ name: Sandbox images
 # Vercel team that trusts this repository and workflow with read-write VCR access, plus these
 # repository variables: VERCEL_TEAM_ID, VERCEL_TEAM_SLUG, VERCEL_SANDBOX_PROJECT_SLUG.
 #
-# The prune job keeps that registry under its image cap (50 per repository on Hobby). Every Vercel
-# deploy of the broker pushes its container to the project's `dockerfile` repository and nothing
-# removes it, so after 50 deploys Vercel refuses the push and the deploy fails. Every 6 hours, after
-# each publish, and on demand, the job deletes all but the newest images in each repository
-# (sandbox-broker/scripts/prune-registry-images.mjs), never one tagged latest. It uses the same OIDC
-# policy, so it needs no token either.
+# The prune job keeps the broker's and the API's registries under their image cap (50 per repository
+# on Hobby). Every Vercel deploy of the broker or the API pushes its container to that project's
+# `dockerfile` repository and nothing removes it, so after 50 deploys Vercel refuses the push and the
+# deploy fails. Every 6 hours, after each publish, and on demand, the job deletes all but the newest
+# images in each repository (sandbox-broker/scripts/prune-registry-images.mjs), never one tagged
+# latest. It uses the same OIDC policy, so it needs no token either; that policy must grant read-write
+# Container Registry access to both projects (VERCEL_API_PROJECT_SLUG names the API's, default
+# pathway-api).
 on:
   pull_request:
     # Grader changes also run here, so every fixture is checked inside the real image.
@@ -119,15 +121,25 @@ jobs:
         run: echo "::notice::Published ${{ matrix.image }}:latest and ${{ matrix.image }}:${{ github.sha }}"
 
   prune:
-    name: Prune old registry images
+    name: Prune old registry images (${{ matrix.name }})
     needs: image
     # After a publish, on the schedule, or by hand; only on main, where the OIDC policy applies.
     if: >-
       always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
       vars.VERCEL_TEAM_ID != '' && needs.image.result != 'failure' && needs.image.result != 'cancelled'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: broker
+            project: ${{ vars.VERCEL_SANDBOX_PROJECT_SLUG || 'pathway-broker' }}
+            repositories: dockerfile,dotnet,rust,node,tools
+          - name: api
+            project: ${{ vars.VERCEL_API_PROJECT_SLUG || 'pathway-api' }}
+            repositories: dockerfile
     concurrency:
-      group: vcr-prune
+      group: vcr-prune-${{ matrix.name }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
@@ -140,7 +152,7 @@ jobs:
         run: node sandbox-broker/scripts/prune-registry-images.mjs
         env:
           VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID }}
-          VERCEL_PROJECT: ${{ vars.VERCEL_SANDBOX_PROJECT_SLUG || 'pathway-broker' }}
-          VCR_REPOSITORIES: dockerfile,dotnet,rust,node,tools
+          VERCEL_PROJECT: ${{ matrix.project }}
+          VCR_REPOSITORIES: ${{ matrix.repositories }}
           VCR_KEEP: '15'
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
