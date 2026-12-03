@@ -459,6 +459,61 @@ test('validates a code exercise and supports reset and worked-example review', a
   await expect(editor).toContainText('int age = 16;')
 })
 
+test('a Rust exercise shows progress while it runs, and its editor completes Rust, resizes and goes full screen', async ({ page }) => {
+  let release = () => {}
+  const released = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/submissions/validate', async route => {
+    await released
+    await route.fulfill({ json: {
+      passed: false,
+      passingTests: 3,
+      totalTests: 4,
+      feedback: '3 of 4 checks passed. Fix `midpoint` first.',
+      nextLessonSlug: null,
+      checks: [
+        { name: 'midpoint', passed: false, line: 6, details: ['`midpoint(1, 2)` returned `1`, but it should be `1.5`.'], passingChecks: 0, totalChecks: 1 },
+        { name: 'add_points', passed: true, line: 2, details: [], passingChecks: 3, totalChecks: 3 },
+      ],
+    } })
+  })
+  await page.addInitScript(() => localStorage.setItem('pathway-onboarding-complete', 'true'))
+  await page.goto('/courses/rust-systems/lessons/rust-bindings-types')
+
+  const exercise = page.locator('section').filter({ hasText: 'YOUR TURN' }).last()
+  const editor = exercise.locator('.monaco-editor')
+  await expect(editor).toBeVisible()
+  await exercise.locator('.monaco-editor textarea').click({ force: true })
+  await page.keyboard.press('ControlOrMeta+A')
+  await page.keyboard.insertText('/// Adds two scores.\nfn add_points(total: u32, points: u32) -> u32 {\n    total + points\n}\n\nfn main() {\n    let sum = ')
+  // Completions come from the learner's own file, with its signature and doc comment.
+  await page.keyboard.type('add_p')
+  await expect(page.locator('.suggest-widget')).toContainText('add_points')
+  await page.keyboard.press('Escape')
+
+  await page.getByRole('button', { name: /Run tests/i }).click()
+  await expect(page.getByRole('button', { name: /Running tests/i })).toBeDisabled()
+  await expect(page.getByRole('status').filter({ hasText: 'Compiling your Rust' })).toBeVisible()
+  release()
+  await expect(page.getByRole('button', { name: /Run tests/i })).toBeEnabled()
+  await expect(exercise.getByText('3 / 4', { exact: true })).toBeVisible()
+
+  const startHeight = (await editor.boundingBox())!.height
+  const handle = (await exercise.getByRole('separator', { name: 'Resize the editor' }).boundingBox())!
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2 + 120, { steps: 6 })
+  await page.mouse.up()
+  await expect.poll(async () => (await editor.boundingBox())!.height).toBeGreaterThan(startHeight + 100)
+
+  await page.getByRole('button', { name: 'Open the editor full screen' }).click()
+  const fullScreen = page.getByRole('dialog', { name: /main\.rs/ })
+  await expect(fullScreen).toBeVisible()
+  expect((await fullScreen.boundingBox())!.height).toBeGreaterThan((page.viewportSize()?.height ?? 720) * 0.5)
+  await expect(fullScreen.getByRole('button', { name: /Run tests/i })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(fullScreen).toHaveCount(0)
+})
+
 test('loads the selected Python track for a guest learner', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('pathway-onboarding-complete', 'true')
