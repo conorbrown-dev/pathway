@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs'
-import { instrumentRustFixture, rustEvaluationResult } from './rust-report.mjs'
+import { instrumentRustFixture, rustCheckFixture, rustCheckResult, rustEvaluationResult } from './rust-report.mjs'
 
 const MAX_CODE_BYTES = 50_000
 
@@ -224,6 +224,14 @@ export function fixtureFor(lessonSlug, code) {
   const fixture = baseFixtureFor(lessonSlug, code)
   return fixture?.runtime === 'rust' ? instrumentRustFixture(fixture, code) : fixture
 }
+
+/** The compile-only fixture for live editor errors, or null when the exercise has none (non-Rust). */
+export function checkFixtureFor(lessonSlug, code) {
+  const fixture = baseFixtureFor(lessonSlug, code)
+  return fixture?.runtime === 'rust' ? rustCheckFixture(instrumentRustFixture(fixture, code)) : null
+}
+
+export { rustCheckResult as checkResult }
 
 function baseFixtureFor(lessonSlug, code) {
   if (Object.hasOwn(KUBE_TESTS, lessonSlug)) return kubeFixture(lessonSlug, code)

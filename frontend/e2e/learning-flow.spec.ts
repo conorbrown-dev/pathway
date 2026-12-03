@@ -514,6 +514,43 @@ test('a Rust exercise shows progress while it runs, and its editor completes Rus
   await expect(fullScreen).toHaveCount(0)
 })
 
+test('a Rust exercise shows compiler errors in the editor as the learner types', async ({ page }) => {
+  const checked: string[] = []
+  await page.route('**/api/submissions/check', async route => {
+    const body = route.request().postDataJSON() as { lessonSlug: string; code: string }
+    checked.push(body.code)
+    const broken = body.code.includes('total + points as u64')
+    await route.fulfill({ json: {
+      supported: true,
+      compiled: !broken,
+      message: null,
+      diagnostics: broken
+        ? [{ severity: 'error', message: 'mismatched types: expected `u32`, found `u64` [E0308]', line: 2, column: 5, endLine: 2, endColumn: 26 }]
+        : [],
+    } })
+  })
+  await page.addInitScript(() => localStorage.setItem('pathway-onboarding-complete', 'true'))
+  await page.goto('/courses/rust-systems/lessons/rust-bindings-types')
+
+  const exercise = page.locator('section').filter({ hasText: 'YOUR TURN' }).last()
+  await expect(exercise.locator('.monaco-editor')).toBeVisible()
+  await exercise.locator('.monaco-editor textarea').click({ force: true })
+  await page.keyboard.press('ControlOrMeta+A')
+  await page.keyboard.insertText('fn add_points(total: u32, points: u32) -> u32 {\n    total + points as u64\n}\n')
+
+  const status = exercise.getByRole('status').filter({ hasText: /error|compiler/i })
+  await expect(status.getByRole('button', { name: '1 error' })).toBeVisible()
+  await expect(exercise.locator('.monaco-editor .squiggly-error')).toHaveCount(1)
+  // Only the latest code is checked, once.
+  expect(checked).toHaveLength(1)
+
+  await page.keyboard.press('ControlOrMeta+A')
+  await page.keyboard.insertText('fn add_points(total: u32, points: u32) -> u32 {\n    total + points\n}\n')
+  await expect(status.getByText('No compiler errors')).toBeVisible()
+  await expect(exercise.locator('.monaco-editor .squiggly-error')).toHaveCount(0)
+  expect(checked).toHaveLength(2)
+})
+
 test('loads the selected Python track for a guest learner', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('pathway-onboarding-complete', 'true')

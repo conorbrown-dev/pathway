@@ -10,6 +10,7 @@ import { toggleNumericSign } from "./numericAnswer";
 import { WavePlayground } from "./wave/WavePlayground";
 import { MathMasteryPanel } from "./math/MathMasteryPanel";
 import { registerRustAssist } from "./rustMonaco";
+import { markerRanges, problemCount, useLiveCheck, type LiveCheckState } from "./liveCheck";
 import {
   ArrowLeft,
   ArrowRight,
@@ -18,6 +19,8 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  CircleCheck,
+  CircleX,
   Clipboard,
   Code2,
   Flame,
@@ -34,6 +37,7 @@ import {
   Play,
   RotateCcw,
   Sparkles,
+  TriangleAlert,
   UserRound,
   X,
 } from "lucide-react";
@@ -851,6 +855,8 @@ function App() {
                 onReset={() => setCode(lesson.exercise.starterCode ?? "")}
                 onNext={() => lesson.nextSlug && loadLesson(lesson.nextSlug)}
                 allowNext={course.languageId !== "math"}
+                headers={() => apiHeaders(account)}
+                signedIn={Boolean(account)}
               />
               {course.languageId === "math" && <MathMasteryPanel key={lesson.slug} slug={lesson.slug} api={api}
                 headers={() => apiHeaders(account)} guidedPassed={hasPassed} mastered={completed.includes(lesson.slug)}
@@ -3012,6 +3018,8 @@ function ExercisePanel({
   onReset,
   onNext,
   allowNext = true,
+  headers = () => ({ "content-type": "application/json" }),
+  signedIn = false,
 }: {
   lesson: Lesson;
   answer: string;
@@ -3035,6 +3043,9 @@ function ExercisePanel({
   onReset: () => void;
   onNext: () => void;
   allowNext?: boolean;
+  /** Request headers for the live compiler check (the learner's sign-in or guest ID). */
+  headers?: () => Record<string, string>;
+  signedIn?: boolean;
 }) {
   const e = lesson.exercise;
   const [focusLine, setFocusLine] = useState<{ line: number; at: number } | null>(null);
@@ -3054,6 +3065,14 @@ function ExercisePanel({
       : lesson.version.language.startsWith("GNU/Linux") || lesson.version.language.startsWith("Vim")
         ? "Shell"
         : "C#";
+  const liveCheck = useLiveCheck({
+    enabled: e.kind === "Code" && language === "Rust",
+    url: `${api}/api/submissions/check`,
+    lessonSlug: lesson.slug,
+    code,
+    headers,
+    signedIn,
+  });
   const resultView = result && (
     <div
       aria-hidden={checking || undefined}
@@ -3165,6 +3184,7 @@ function ExercisePanel({
           focusLine={focusLine}
           onRun={submit}
           running={checking}
+          liveCheck={liveCheck}
           results={
             checking ? <CheckingNotice kind={e.kind} language={language} /> : resultView
           }
@@ -3573,6 +3593,7 @@ function CodeEditor({
   onRun,
   running = false,
   results,
+  liveCheck = { status: "off" },
 }: {
   code: string;
   setCode: (v: string) => void;
@@ -3585,8 +3606,11 @@ function CodeEditor({
   running?: boolean;
   /** The latest result, shown under the expanded editor. */
   results?: ReactNode;
+  /** Compiler errors from the live check, marked in the code and summed up under it. */
+  liveCheck?: LiveCheckState;
 }) {
   const editorRef = useRef<EditorInstance | null>(null);
+  const monacoRef = useRef<Parameters<OnMount>[1] | null>(null);
   const decorationsRef = useRef<ReturnType<EditorInstance["createDecorationsCollection"]> | null>(null);
   const markerKey = JSON.stringify(markers);
   const [mounted, setMounted] = useState(false);
@@ -3621,6 +3645,36 @@ function CodeEditor({
       })),
     );
   }, [markerKey, mounted]);
+  // Compiler errors and warnings as squiggles. They stay (and move with edits) while the learner
+  // types, and are replaced when the next check comes back.
+  const liveResult = liveCheck.status === "done" ? liveCheck : null;
+  const liveKey = liveResult && !liveResult.stale ? JSON.stringify(liveResult.diagnostics) : liveCheck.status === "done" ? null : "clear";
+  useEffect(() => {
+    const editor = editorRef.current;
+    const monaco = monacoRef.current;
+    const model = editor?.getModel();
+    if (!editor || !monaco || !model || liveKey === null) return;
+    const diagnostics = liveKey === "clear" || !liveResult ? [] : liveResult.diagnostics;
+    monaco.editor.setModelMarkers(
+      model,
+      "pathway-live-check",
+      markerRanges(diagnostics, model.getValue()).map(({ diagnostic, ...range }) => ({
+        ...range,
+        message: diagnostic.message,
+        severity: diagnostic.severity === "error" ? monaco.MarkerSeverity.Error : monaco.MarkerSeverity.Warning,
+        source: "rustc",
+      })),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveKey, mounted]);
+  const jumpToFirstProblem = () => {
+    const first = liveResult?.diagnostics.find((diagnostic) => diagnostic.line !== null);
+    const editor = editorRef.current;
+    if (!first || !editor) return;
+    editor.revealLineInCenter(first.line!);
+    editor.setPosition({ lineNumber: first.line!, column: first.column ?? 1 });
+    editor.focus();
+  };
   useEffect(() => {
     const editor = editorRef.current;
     if (!editor || !focusLine) return;
@@ -3696,6 +3750,7 @@ function CodeEditor({
           onChange={(value) => setCode(value ?? "")}
           onMount={(editor, monaco) => {
             editorRef.current = editor;
+            monacoRef.current = monaco;
             if (isRust) registerRustAssist(monaco);
             setMounted(true);
           }}
@@ -3728,6 +3783,7 @@ function CodeEditor({
           }}
         />
       </div>
+      <LiveCheckBar state={liveCheck} onJump={jumpToFirstProblem} />
       {!expanded && (
         <div
           role="separator"
@@ -3780,6 +3836,53 @@ function CodeEditor({
         {expanded && results && <div className="max-h-[38vh] shrink-0 overflow-auto rounded-md bg-panel">{results}</div>}
       </div>
     </>
+  );
+}
+/** The line under the editor that sums up the live compiler check. */
+function LiveCheckBar({ state, onJump }: { state: LiveCheckState; onJump: () => void }) {
+  if (state.status === "off") return null;
+  const base = "border-t border-[#303735] bg-[#1f2422] px-3 py-1.5 font-mono text-[11px]";
+  if (state.status === "waiting" || state.status === "checking" || state.status === "paused") {
+    const text =
+      state.status === "paused" ? state.reason : state.status === "checking" ? "Checking with the Rust compiler…" : "Compiler errors show here as you type.";
+    return (
+      <div className={`${base} flex items-center gap-2 text-[#8c968e]`} role="status" aria-live="polite">
+        {state.status === "checking" && <LoaderCircle size={12} className="animate-spin" aria-hidden />}
+        {text}
+      </div>
+    );
+  }
+  const count = problemCount(state.diagnostics);
+  const general = state.diagnostics.filter((diagnostic) => diagnostic.line === null);
+  const hasErrors = state.diagnostics.some((diagnostic) => diagnostic.severity === "error");
+  return (
+    <div className={`${base} ${state.stale ? "opacity-60" : ""}`} role="status" aria-live="polite">
+      <div className="flex items-center gap-2">
+        {count ? (
+          <button
+            type="button"
+            onClick={onJump}
+            className={`flex items-center gap-1.5 hover:underline ${hasErrors ? "text-[#f0a08a]" : "text-[#e3c36f]"}`}
+            title="Go to the first problem"
+          >
+            {hasErrors ? <CircleX size={12} aria-hidden /> : <TriangleAlert size={12} aria-hidden />}
+            {count}
+          </button>
+        ) : (
+          <span className="flex items-center gap-1.5 text-[#7fd1ad]">
+            <CircleCheck size={12} aria-hidden />
+            No compiler errors
+          </span>
+        )}
+        {state.stale && <span className="text-[#8c968e]">· updating…</span>}
+      </div>
+      {general.slice(0, 3).map((diagnostic) => (
+        <p key={diagnostic.message} className="mt-1 whitespace-pre-wrap text-[#f0a08a]">
+          {diagnostic.message}
+        </p>
+      ))}
+      {state.message && <p className="mt-1 text-[#8c968e]">{state.message}</p>}
+    </div>
   );
 }
 export default App;

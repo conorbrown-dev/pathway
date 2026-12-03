@@ -2,7 +2,7 @@ import http from 'node:http'
 import crypto from 'node:crypto'
 import { Readable } from 'node:stream'
 import { Sandbox } from '@vercel/sandbox'
-import { asLearner, boundedOutput, evaluationResult, fixtureFor, hookInputFor, hookMatcherMatches, interpretHookResult, requestPath, sandboxImageFor, validateHookRequest, validateRequest } from './evaluator.mjs'
+import { asLearner, boundedOutput, checkFixtureFor, checkResult, evaluationResult, fixtureFor, hookInputFor, hookMatcherMatches, interpretHookResult, requestPath, sandboxImageFor, validateHookRequest, validateRequest } from './evaluator.mjs'
 
 const port = Number(process.env.PORT ?? 8080)
 // Fly's private network is IPv6-only, so deployments there set HOST=::. Default to IPv4 so the
@@ -22,6 +22,8 @@ const configured = Boolean(sharedSecret && teamId && projectId)
 const SANDBOX_TIMEOUT_MS = 60_000
 const EXERCISE_TIMEOUT_MS = 12_000
 const HOOK_TIMEOUT_MS = 5_000
+// A live editor check only type-checks (no code generation, nothing runs), so it gets less time.
+const CHECK_TIMEOUT_MS = 8_000
 
 function reply(response, status, value) { response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); response.end(JSON.stringify(value)) }
 function isAuthorized(request) {
@@ -55,16 +57,17 @@ async function createSandbox(token, runtime) {
   })
 }
 
-async function run(sandbox, command, timeoutMs, stdin) {
+async function run(sandbox, command, timeoutMs, stdin, cancelled) {
   // Vercel Sandbox runs commands as root; drop to the unprivileged learner user first.
   const [cmd, ...args] = asLearner(command)
-  const signal = AbortSignal.timeout(timeoutMs)
+  const timeout = AbortSignal.timeout(timeoutMs)
+  const signal = cancelled ? AbortSignal.any([timeout, cancelled]) : timeout
   try {
     const result = await sandbox.runCommand({ cmd, args, cwd: '/workspace', signal, ...(stdin === undefined ? {} : { stdin: Readable.from([stdin]) }) })
     const [stdout, stderr] = await Promise.all([result.stdout(), result.stderr()])
     return { exitCode: result.exitCode, stdout, stderr }
   } catch (error) {
-    if (signal.aborted) return { exitCode: 124, stdout: '', stderr: `Time limit exceeded (${timeoutMs / 1000} seconds).` }
+    if (timeout.aborted) return { exitCode: 124, stdout: '', stderr: `Time limit exceeded (${timeoutMs / 1000} seconds).` }
     throw error
   }
 }
@@ -81,6 +84,25 @@ async function evaluate(payload, token) {
     await writeWorkspace(sandbox, fixture.files)
     const { exitCode, stdout, stderr } = await run(sandbox, fixture.command, EXERCISE_TIMEOUT_MS)
     return evaluationResult(fixture, exitCode, boundedOutput(stdout, stderr), { stdout: stdout.slice(0, 400_000), stderr: stderr.slice(0, 400_000) })
+  } finally {
+    await sandbox.stop().catch(() => undefined)
+  }
+}
+
+/**
+ * Compiles a Rust submission against the exercise's checks without running it, for the editor's
+ * live errors. `cancelled` fires when the caller has gone (the learner typed again), so a stale
+ * check stops early instead of finishing for nobody.
+ */
+async function check(payload, token, cancelled) {
+  const fixture = checkFixtureFor(payload.lessonSlug, payload.code)
+  if (!fixture) return { supported: false, compiled: null, diagnostics: [], message: null }
+  const sandbox = await createSandbox(token, fixture.runtime)
+  try {
+    if (cancelled.aborted) return null
+    await writeWorkspace(sandbox, fixture.files)
+    const { exitCode, stdout, stderr } = await run(sandbox, fixture.command, CHECK_TIMEOUT_MS, undefined, cancelled)
+    return { supported: true, ...checkResult(fixture, exitCode, stdout.slice(0, 400_000), stderr.slice(0, 400_000)) }
   } finally {
     await sandbox.stop().catch(() => undefined)
   }
@@ -106,7 +128,7 @@ http.createServer(async (request, response) => {
   if (request.method === 'GET' && path === '/health')
     return reply(response, configured ? 200 : 503, { status: configured ? 'ok' : 'misconfigured', provider: 'vercel-sandbox' })
 
-  if (request.method !== 'POST' || !['/evaluate', '/evaluate-hook'].includes(path))
+  if (request.method !== 'POST' || !['/evaluate', '/evaluate-hook', '/check'].includes(path))
     return reply(response, 404, { message: 'Not found.' })
 
   if (!isAuthorized(request)) return reply(response, 401, { message: 'Unauthorized.' })
@@ -124,8 +146,16 @@ http.createServer(async (request, response) => {
 
     const issue = validateRequest(payload)
     if (issue) return reply(response, 400, { message: issue })
+    if (path === '/check') {
+      const cancelled = new AbortController()
+      response.on('close', () => { if (!response.writableEnded) cancelled.abort() })
+      const result = await check(payload, token, cancelled.signal)
+      if (cancelled.signal.aborted) return
+      return reply(response, 200, result)
+    }
     return reply(response, 200, await evaluate(payload, token))
   } catch (error) {
+    if (response.destroyed) return
     console.error('Sandbox evaluation failed.', error)
     return reply(response, 503, { message: 'The isolated evaluator is temporarily unavailable.' })
   }

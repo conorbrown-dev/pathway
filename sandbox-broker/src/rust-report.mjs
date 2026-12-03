@@ -494,16 +494,21 @@ function primarySpan(diagnostic, rust) {
   return span
 }
 
-function describeCompileError(diagnostic, rust, sites) {
-  const span = primarySpan(diagnostic, rust)
-  const where = span && isMain(span.file_name) ? locate(rust, sites, span.line_start) : null
-  const label = span?.label && !diagnostic.message.includes(span.label) ? ` (${span.label})` : ''
+/** The compiler's help (or a short note) for a diagnostic, with a one-piece suggestion quoted. */
+function compilerHelp(diagnostic) {
   const helpChild = (diagnostic.children ?? []).find(child => child.level === 'help' && child.message)
   // Only quote a suggestion that is one whole replacement; multi-part ones read as stray brackets.
   const suggestions = (helpChild?.spans ?? []).filter(s => typeof s.suggested_replacement === 'string' && s.suggested_replacement.trim())
   const suggestion = suggestions.length === 1 && suggestions[0].suggested_replacement.length <= 80 && /\w/.test(suggestions[0].suggested_replacement) ? suggestions[0].suggested_replacement : null
-  const help = helpChild ? `${helpChild.message}${suggestion ? `: ${code(suggestion.trim())}` : ''}`
+  return helpChild ? `${helpChild.message}${suggestion ? `: ${code(suggestion.trim())}` : ''}`
     : (diagnostic.children ?? []).find(child => child.level === 'note' && child.message && child.message.length < 200)?.message
+}
+
+function describeCompileError(diagnostic, rust, sites) {
+  const span = primarySpan(diagnostic, rust)
+  const where = span && isMain(span.file_name) ? locate(rust, sites, span.line_start) : null
+  const label = span?.label && !diagnostic.message.includes(span.label) ? ` (${span.label})` : ''
+  const help = compilerHelp(diagnostic)
   const errorCode = diagnostic.code?.code ? ` [${diagnostic.code.code}]` : ''
   let text
   let name
@@ -719,4 +724,91 @@ export function rustEvaluationResult(fixture, exitCode, stdout = '', stderr = ''
   const body = failing.map(c => `${c.name}${lineNote(c)}, ${c.passingChecks} of ${c.totalChecks} passed:\n${c.details.map(d => `- ${d}`).join('\n')}`).join('\n')
   const output = clippedOutput && (!completed || isTestHarness) ? `\nProgram output:\n${clippedOutput}` : ''
   return result(false, passingTests, `${summary}\n${body}${output}`, checks)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Live compiler checks
+//
+// While the learner types, the editor asks for a compile-only check: the same instrumented file the
+// grader builds (so a missing function or a wrong signature shows up too), compiled with
+// --emit=metadata, which type-checks and borrow-checks without generating code or running anything.
+
+const MAX_LIVE_DIAGNOSTICS = 30
+const CHECK_OUTPUT = '/workspace/__pathway_check.rmeta'
+
+/**
+ * The compile-only version of an instrumented Rust fixture: its first compile of main.rs, with
+ * --emit=metadata in place of the binary. Null when the fixture can't be checked this way.
+ */
+export function rustCheckFixture(fixture) {
+  if (!fixture?.rust) return null
+  const script = fixture.command.find(part => typeof part === 'string' && /\bmain\.rs\b/.test(part))
+  const compile = script && /\b(?:pathway-rustc|rustc)\b[^&;|]*\bmain\.rs\b[^&;|]*/.exec(script)?.[0]
+  if (!compile) return null
+  const flags = compile.replace(/\s-o\s+\S+/g, '').replace(/\s+$/, '')
+  return {
+    ...fixture,
+    command: ['/bin/sh', '-c', `cd /workspace && ${flags} --emit=metadata -o ${CHECK_OUTPUT}`],
+  }
+}
+
+/**
+ * Editor markers from a compile-only check. Errors and warnings in the learner's lines keep their
+ * exact place; errors in the checks (a function the checks call that doesn't exist yet, say) are
+ * described the way the grader describes them and placed on the function they're about, or have
+ * no line when that function isn't written yet. Warnings outside the learner's code are dropped.
+ */
+export function rustCheckResult(fixture, exitCode, stdout = '', stderr = '') {
+  const rust = fixture.rust
+  if (exitCode === 124) return { compiled: null, diagnostics: [], message: 'The compiler took too long to check this code.' }
+  const { diagnostics } = parseDiagnostics([...stdout.split('\n'), ...stderr.split('\n')])
+  const relevant = diagnostics.filter(d => (d.level === 'error' || d.level === 'warning') && (d.spans ?? []).length > 0)
+  const errors = relevant.filter(d => d.level === 'error')
+  const extraNames = new Set(errors.map(d => /^cannot find (?:function|value) `([^`]+)`|^no (?:method|function or associated item) named `([^`]+)`/.exec(d.message)).filter(Boolean).map(m => m[1] ?? m[2]))
+  const sites = checkSites(rust.source, rust.graderStart, rust.items, extraNames)
+  const lines = rust.code.split('\n')
+  const markers = []
+  const seen = new Map()
+  for (const diagnostic of relevant) {
+    const span = primarySpan(diagnostic, rust)
+    const inLearnerCode = span && isMain(span.file_name) && span.line_start >= 1 && span.line_start <= rust.codeLines
+    // A function that still says todo!() hasn't been written yet: its unused parameters and the
+    // like are expected, and "prefix it with an underscore" would be the wrong advice.
+    if (inLearnerCode && diagnostic.level === 'warning') {
+      const fn = enclosingFunction(rust.items, span.line_start)
+      if (fn && /\b(?:todo|unimplemented)!/.test(maskRust(lines.slice(fn.line - 1, fn.end).join('\n')))) continue
+    }
+    let marker
+    if (inLearnerCode) {
+      const label = span.label && !diagnostic.message.includes(span.label) ? ` (${span.label})` : ''
+      const errorCode = diagnostic.code?.code ? ` [${diagnostic.code.code}]` : ''
+      const help = compilerHelp(diagnostic)
+      // A span that runs past the learner's code (into the checks) is cut at the end of its first line.
+      const cut = span.line_end > rust.codeLines
+      marker = {
+        severity: diagnostic.level,
+        message: `${diagnostic.message}${label}${errorCode}${help ? `\nHint from the compiler: ${help.replace(/\.$/, '')}.` : ''}`,
+        line: span.line_start,
+        column: span.column_start,
+        endLine: cut ? span.line_start : span.line_end,
+        endColumn: cut ? (lines[span.line_start - 1]?.length ?? 0) + 1 : span.column_end,
+      }
+    } else if (diagnostic.level === 'error') {
+      const described = describeCompileError(diagnostic, rust, sites)
+      // "A function with a similar name exists": point at the learner's misspelt function.
+      const similar = /similar name exists: `([^`]+)`/.exec(described.text)?.[1]
+      const line = described.line ?? rust.items.functions.find(f => f.name === similar)?.line ?? null
+      marker = { severity: 'error', message: described.text, line, column: null, endLine: null, endColumn: null }
+    } else continue
+    // Several checks that fail to compile the same way (a wrong return type, say) read as one marker.
+    const key = inLearnerCode ? `${marker.severity}:${marker.line}:${marker.column}:${marker.message}` : `checks:${marker.line}:${diagnostic.message}`
+    const earlier = seen.get(key)
+    if (earlier) { earlier.count += 1; continue }
+    seen.set(key, { marker, count: 1 })
+    markers.push(marker)
+    if (markers.length >= MAX_LIVE_DIAGNOSTICS) break
+  }
+  for (const { marker, count } of seen.values()) if (count > 1) marker.message += ` (${count} checks fail this way.)`
+  const errorCount = markers.filter(m => m.severity === 'error').length
+  return { compiled: errorCount === 0 && exitCode === 0, diagnostics: markers, message: errorCount === 0 && exitCode !== 0 ? 'The compiler stopped without an error message.' : null }
 }

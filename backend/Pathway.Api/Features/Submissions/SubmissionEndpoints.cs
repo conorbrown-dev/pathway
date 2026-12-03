@@ -15,6 +15,43 @@ public static class SubmissionEndpoints
         app.MapPost("/api/submissions/validate", (Submission submission, HttpContext httpContext, IServiceProvider services, EvaluatorClient evaluator, IConfiguration configuration, IHostEnvironment environment, CancellationToken cancellationToken) =>
                 Validate(submission, httpContext, services, evaluator, configuration, environment, authConfigured, cancellationToken))
             .RequireRateLimiting(RateLimitPolicies.Submission);
+        app.MapPost("/api/submissions/check", (CodeCheck check, HttpContext httpContext, EvaluatorClient evaluator, IConfiguration configuration, IHostEnvironment environment, CancellationToken cancellationToken) =>
+                Check(check, httpContext, evaluator, configuration, environment, authConfigured, cancellationToken))
+            .RequireRateLimiting(RateLimitPolicies.LiveCheck);
+    }
+
+    /// <summary>
+    /// The editor's live compiler errors: the evaluator compiles the code against the exercise's
+    /// checks without running it. Nothing is recorded. Exercises the evaluator can't check this way
+    /// (anything but Rust today), and deployments without an evaluator, answer "not supported".
+    /// </summary>
+    private static async Task<IResult> Check(CodeCheck check, HttpContext httpContext, EvaluatorClient evaluator, IConfiguration configuration, IHostEnvironment environment, bool authConfigured, CancellationToken cancellationToken)
+    {
+        if (!CourseCatalog.BySlug.TryGetValue(check.LessonSlug, out var lesson)) return Results.NotFound();
+        if (lesson.Exercise.Kind != ExerciseKind.Code) return Results.Ok(CodeCheckResult.Unsupported);
+        // Each check starts a sandbox, so it needs an account, like running the code does.
+        if (authConfigured && !LearnerIdentity.IsAuthenticated(httpContext.User))
+            return Results.Problem("Sign in to see compiler errors as you type.", statusCode: StatusCodes.Status401Unauthorized, title: "Sign-in required");
+        var bytes = Encoding.UTF8.GetByteCount(check.Code ?? string.Empty);
+        if (bytes == 0 || bytes > 50_000) return Results.BadRequest(new { message = "Code must be between 1 byte and 50 KB." });
+        var evaluatorUrl = configuration["EVALUATOR_URL"];
+        if (string.IsNullOrWhiteSpace(evaluatorUrl)) return Results.Ok(CodeCheckResult.Unsupported);
+        var evaluatorSharedSecret = configuration["EVALUATOR_SHARED_SECRET"];
+        if (environment.IsProduction() && string.IsNullOrWhiteSpace(evaluatorSharedSecret))
+            return Results.Problem("The code evaluator is not securely configured.", statusCode: StatusCodes.Status503ServiceUnavailable);
+        try
+        {
+            using var runnerResponse = await evaluator.PostAsync(evaluatorUrl, "check", new EvaluatorRequest(check.LessonSlug, check.Code ?? string.Empty), evaluatorSharedSecret, cancellationToken);
+            if (runnerResponse.StatusCode == System.Net.HttpStatusCode.NotFound) return Results.Ok(CodeCheckResult.Unsupported); // an evaluator from before live checks
+            var result = runnerResponse.IsSuccessStatusCode ? await runnerResponse.Content.ReadFromJsonAsync<CodeCheckResult>(cancellationToken: cancellationToken) : null;
+            return result is not null
+                ? Results.Ok(result)
+                : Results.Problem("The code evaluator did not return a usable result.", statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (HttpRequestException)
+        {
+            return Results.Problem("The code evaluator is temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
     }
 
     private static async Task<IResult> Validate(Submission submission, HttpContext httpContext, IServiceProvider services, EvaluatorClient evaluator, IConfiguration configuration, IHostEnvironment environment, bool authConfigured, CancellationToken cancellationToken)
@@ -106,3 +143,13 @@ public static class SubmissionEndpoints
 }
 
 public record Submission(string LessonSlug, string? Answer, string? Code, string? Unit = null, string? MeterMode = null, string? RedProbe = null, string? BlackProbe = null, string? Diagnosis = null);
+
+public record CodeCheck(string LessonSlug, string? Code);
+
+/// <summary>Compiler diagnostics for the editor. Lines and columns are 1-based in the learner's code; a diagnostic with no line is about the code as a whole.</summary>
+public record CodeCheckResult(bool Supported, bool? Compiled, CodeDiagnostic[] Diagnostics, string? Message)
+{
+    public static readonly CodeCheckResult Unsupported = new(false, null, [], null);
+}
+
+public record CodeDiagnostic(string Severity, string Message, int? Line, int? Column, int? EndLine, int? EndColumn);
