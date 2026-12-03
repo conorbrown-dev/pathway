@@ -55,6 +55,22 @@ public sealed class GuestAccessTests : IClassFixture<GuestAccessTests.AuthConfig
     }
 
     [Fact]
+    public async Task Guest_live_compiler_check_asks_for_sign_in()
+    {
+        var response = await client.PostAsJsonAsync("/api/submissions/check", new { lessonSlug = "rust-bindings-types", code = "fn main() {}" });
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Live_compiler_check_is_not_offered_for_exercises_without_code()
+    {
+        var response = await client.PostAsJsonAsync("/api/submissions/check", new { lessonSlug = "computing-machine-model", code = "x" });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<Dictionary<string, object>>();
+        Assert.Equal("False", body!["supported"].ToString(), ignoreCase: true);
+    }
+
+    [Fact]
     public async Task Guest_can_read_progress()
     {
         var response = await client.GetAsync("/api/progress");

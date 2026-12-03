@@ -12,6 +12,7 @@ public static class RateLimitPolicies
     public const string PublicRead = "public-read";
     public const string Learner = "learner";
     public const string Submission = "submission";
+    public const string LiveCheck = "live-check";
     public const string Coach = "coach";
     public const string CommunityWrite = "community-write";
 
@@ -29,6 +30,8 @@ public static class RateLimitPolicies
             options.AddPolicy(PublicRead, context => FixedWindow(context, permitLimit: developmentLimit ?? 180));
             options.AddPolicy(Learner, context => LearnerWindow(context, permitLimit: developmentLimit ?? 90));
             options.AddPolicy(Submission, context => LearnerWindow(context, permitLimit: developmentLimit ?? 10));
+            // The editor checks after each pause in typing; this caps one learner's sandboxes.
+            options.AddPolicy(LiveCheck, context => LearnerWindow(context, permitLimit: developmentLimit ?? 30));
             options.AddPolicy(Coach, context => FixedWindow(context, permitLimit: developmentLimit ?? 20));
             options.AddPolicy(CommunityWrite, context => FixedWindow(context, permitLimit: developmentLimit ?? 15));
         });

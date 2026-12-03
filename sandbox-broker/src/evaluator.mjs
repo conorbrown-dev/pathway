@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs'
+import { instrumentRustFixture, rustCheckFixture, rustCheckResult, rustEvaluationResult } from './rust-report.mjs'
 
 const MAX_CODE_BYTES = 50_000
 
@@ -218,7 +219,21 @@ declare module 'vitest' {
   }
 }
 
+// Rust fixtures are instrumented so each check reports on its own (see rust-report.mjs).
 export function fixtureFor(lessonSlug, code) {
+  const fixture = baseFixtureFor(lessonSlug, code)
+  return fixture?.runtime === 'rust' ? instrumentRustFixture(fixture, code) : fixture
+}
+
+/** The compile-only fixture for live editor errors, or null when the exercise has none (non-Rust). */
+export function checkFixtureFor(lessonSlug, code) {
+  const fixture = baseFixtureFor(lessonSlug, code)
+  return fixture?.runtime === 'rust' ? rustCheckFixture(instrumentRustFixture(fixture, code)) : null
+}
+
+export { rustCheckResult as checkResult }
+
+function baseFixtureFor(lessonSlug, code) {
   if (Object.hasOwn(KUBE_TESTS, lessonSlug)) return kubeFixture(lessonSlug, code)
   if (Object.hasOwn(LLM_GRADERS, lessonSlug)) return llmFixture(lessonSlug, code)
   switch (lessonSlug) {
@@ -1439,7 +1454,7 @@ fn main() {
 `,
         },
         // First compile the submission alone as a #![no_std] library: it must need only `core`.
-        command: ['/bin/sh', '-c', 'cd /workspace && { printf "#![no_std]\\n"; cat submission.rs; } > nostd.rs && if ! rustc --edition=2024 --crate-type lib nostd.rs -o libnostd.rlib 2> nostd.err; then echo "Your code must compile without the standard library (#![no_std]): use only core, with no Vec, String, Box or std:: paths."; head -n 20 nostd.err; exit 1; fi && rustc --edition=2024 main.rs -o main && ./main'],
+        command: ['/bin/sh', '-c', 'cd /workspace && { printf "#![no_std] "; cat submission.rs; } > nostd.rs && if ! rustc --error-format=short --edition=2024 --crate-type lib nostd.rs -o libnostd.rlib 2> nostd.err; then echo "Your code must compile without the standard library (#![no_std]): use only core, with no Vec, String, Box or std:: paths."; head -n 20 nostd.err; exit 1; fi && rustc --edition=2024 main.rs -o main && ./main'],
         tests: 3,
         runtime: 'rust',
       }
@@ -2657,7 +2672,12 @@ export function sandboxImageFor(runtime, tag = 'latest') {
   return `${SANDBOX_IMAGES[runtime] ?? 'dotnet'}:${tag}`
 }
 
-export function evaluationResult(fixture, exitCode, output) {
+/**
+ * `output` is the bounded, combined output. Rust fixtures read their per-check records from the
+ * full output instead: pass `raw` ({ stdout, stderr }) when it's available.
+ */
+export function evaluationResult(fixture, exitCode, output, raw) {
+  if (fixture.rust) return rustEvaluationResult(fixture, exitCode, raw?.stdout ?? output, raw?.stderr ?? '')
   const passed = exitCode === 0 && output.includes('PATHWAY_TEST_PASS') && (!fixture.requiredOutput || output.includes(fixture.requiredOutput))
   return { passed, passingTests: passed ? fixture.tests : 0, totalTests: fixture.tests, feedback: passed ? 'All isolated Modal sandbox tests passed.' : (output || 'The sandboxed test did not produce a passing result.'), nextLessonSlug: null }
 }

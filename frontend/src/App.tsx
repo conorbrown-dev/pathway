@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import Editor, { loader } from "@monaco-editor/react";
+import Editor, { loader, type OnMount } from "@monaco-editor/react";
 import "./onboarding.css";
 import { ExperienceHub } from "./ExperienceHub";
 import { getAnonymousLearnerId, trackActivity, trackActivityOnce } from "./analytics";
@@ -9,6 +9,8 @@ import { CalculatorButton, CalculatorPanel, calculatorProfileFor } from "./calcu
 import { toggleNumericSign } from "./numericAnswer";
 import { WavePlayground } from "./wave/WavePlayground";
 import { MathMasteryPanel } from "./math/MathMasteryPanel";
+import { registerRustAssist } from "./rustMonaco";
+import { markerRanges, problemCount, useLiveCheck, type LiveCheckState } from "./liveCheck";
 import {
   ArrowLeft,
   ArrowRight,
@@ -17,18 +19,25 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  CircleCheck,
+  CircleX,
   Clipboard,
   Code2,
   Flame,
+  GripHorizontal,
   FolderKanban,
   LayoutGrid,
+  LoaderCircle,
   LockKeyhole,
   LogIn,
   LogOut,
+  Maximize2,
   Menu,
+  Minimize2,
   Play,
   RotateCcw,
   Sparkles,
+  TriangleAlert,
   UserRound,
   X,
 } from "lucide-react";
@@ -195,6 +204,16 @@ type Result = {
   codeReview?: CodeReview;
   workedSolution?: string;
   circuitReading?: { value?: number | null; unit: string; display: string };
+  checks?: CheckResult[];
+};
+/** One part of an exercise (usually one function the learner wrote) and how its checks went. */
+type CheckResult = {
+  name: string;
+  passed: boolean;
+  line?: number | null;
+  details: string[];
+  passingChecks: number;
+  totalChecks: number;
 };
 type HookPlaygroundResult = {
   matcherMatched: boolean;
@@ -482,6 +501,8 @@ function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
+  const [checking, setChecking] = useState(false);
+  const checkingRef = useRef(false);
   const submit = async () => {
     if (!lesson) return;
     if (lesson.exercise.kind === "MultipleChoice" && !answer)
@@ -492,6 +513,10 @@ function App() {
       return notify("Choose a meter mode and place both probes first.");
     if (lesson.exercise.kind === "Circuit" && lesson.exercise.circuit?.task.diagnosisChoices.length && !diagnosis)
       return notify("Choose a diagnosis before checking your circuit.");
+    // One submission at a time: a second click or ⌘↵ while the tests run would grade the same code twice.
+    if (checkingRef.current) return;
+    checkingRef.current = true;
+    setChecking(true);
     try {
       const response = await fetch(`${api}/api/submissions/validate`, {
         method: "POST",
@@ -525,6 +550,9 @@ function App() {
       }
     } catch {
       notify("Validation service is unavailable. Try again shortly.");
+    } finally {
+      checkingRef.current = false;
+      setChecking(false);
     }
   };
   useEffect(() => {
@@ -823,9 +851,12 @@ function App() {
                 result={result}
                 passed={hasPassed}
                 submit={submit}
+                checking={checking}
                 onReset={() => setCode(lesson.exercise.starterCode ?? "")}
                 onNext={() => lesson.nextSlug && loadLesson(lesson.nextSlug)}
                 allowNext={course.languageId !== "math"}
+                headers={() => apiHeaders(account)}
+                signedIn={Boolean(account)}
               />
               {course.languageId === "math" && <MathMasteryPanel key={lesson.slug} slug={lesson.slug} api={api}
                 headers={() => apiHeaders(account)} guidedPassed={hasPassed} mastered={completed.includes(lesson.slug)}
@@ -2983,9 +3014,12 @@ function ExercisePanel({
   result,
   passed,
   submit,
+  checking = false,
   onReset,
   onNext,
   allowNext = true,
+  headers = () => ({ "content-type": "application/json" }),
+  signedIn = false,
 }: {
   lesson: Lesson;
   answer: string;
@@ -3005,11 +3039,17 @@ function ExercisePanel({
   result: Result | null;
   passed: boolean;
   submit: () => void;
+  checking?: boolean;
   onReset: () => void;
   onNext: () => void;
   allowNext?: boolean;
+  /** Request headers for the live compiler check (the learner's sign-in or guest ID). */
+  headers?: () => Record<string, string>;
+  signedIn?: boolean;
 }) {
   const e = lesson.exercise;
+  const [focusLine, setFocusLine] = useState<{ line: number; at: number } | null>(null);
+  const checks = result?.checks ?? [];
   const language = lesson.slug.startsWith("react-")
     ? "TypeScript"
     : lesson.slug.startsWith("vim-")
@@ -3025,6 +3065,45 @@ function ExercisePanel({
       : lesson.version.language.startsWith("GNU/Linux") || lesson.version.language.startsWith("Vim")
         ? "Shell"
         : "C#";
+  const liveCheck = useLiveCheck({
+    enabled: e.kind === "Code" && language === "Rust",
+    url: `${api}/api/submissions/check`,
+    lessonSlug: lesson.slug,
+    code,
+    headers,
+    signedIn,
+  });
+  const resultView = result && (
+    <div
+      aria-hidden={checking || undefined}
+      className={`overflow-hidden rounded-md border transition-opacity ${checking ? "opacity-40" : ""} ${passed ? "border-[#dce7de] bg-[#f6fbf7]" : "border-[#f2c7ba] bg-[#fff7f4]"}`}
+    >
+      <div className="flex items-center gap-2 border-b border-inherit px-3.5 py-2.5 text-xs">
+        <span
+          className={`grid h-[17px] w-[17px] place-items-center rounded-full ${passed ? "bg-[#daf1e2] text-[#16835d]" : "bg-[#f9dfd7] text-[#ca5638]"}`}
+        >
+          {passed ? "✓" : "!"}
+        </span>
+        <strong>{passed ? (e.kind === "Numeric" || e.kind === "Circuit" ? "Correct" : "Passed") : "Try again"}</strong>
+        <span
+          className={`ml-auto text-[11px] ${passed ? "text-[#21815f]" : "text-[#c55a3d]"}`}
+        >
+          {result.passingTests} / {result.totalTests}
+        </span>
+      </div>
+      {checks.length > 0 ? (
+        <CheckList
+          feedback={result.feedback}
+          checks={checks}
+          onShowLine={(line) => setFocusLine({ line, at: Date.now() })}
+        />
+      ) : (
+        <p className="whitespace-pre-line px-3.5 py-3 text-xs leading-relaxed text-[#526157]">
+          {result.feedback}
+        </p>
+      )}
+    </div>
+  );
   return (
     <section className="border-t border-[#2a2438] bg-panel px-6 py-10 sm:px-8 lg:px-[clamp(28px,4vw,72px)] lg:py-[48px]">
       <p className="text-[10px] font-bold tracking-[1.2px] text-[#5d886f]">
@@ -3099,42 +3178,23 @@ function ExercisePanel({
           setCode={setCode}
           onReset={onReset}
           language={language}
+          markers={checks
+            .filter((check) => !check.passed && check.line)
+            .map((check) => ({ line: check.line!, message: `${check.name}: ${check.details[0] ?? "needs a fix"}` }))}
+          focusLine={focusLine}
+          onRun={submit}
+          running={checking}
+          liveCheck={liveCheck}
+          results={
+            checking ? <CheckingNotice kind={e.kind} language={language} /> : resultView
+          }
         />
       )}
       <div className="my-5 flex items-center gap-3">
-        <button
-          onClick={submit}
-          className="rounded-md bg-[#ea7850] px-3 py-2.5 text-xs font-bold text-white hover:bg-[#d9653d]"
-        >
-          <Play className="mr-1 inline fill-current" size={11} />
-          {e.kind === "Code" ? "Run tests" : "Check answer"}{" "}
-          <kbd className="ml-2 rounded bg-[#f3a082]/50 px-1.5 py-0.5 font-normal">
-            ⌘ ↵
-          </kbd>
-        </button>
+        <SubmitButton kind={e.kind} checking={checking} onClick={submit} />
       </div>
-      {result && (
-        <div
-          className={`overflow-hidden rounded-md border ${passed ? "border-[#dce7de] bg-[#f6fbf7]" : "border-[#f2c7ba] bg-[#fff7f4]"}`}
-        >
-          <div className="flex items-center gap-2 border-b border-inherit px-3.5 py-2.5 text-xs">
-            <span
-              className={`grid h-[17px] w-[17px] place-items-center rounded-full ${passed ? "bg-[#daf1e2] text-[#16835d]" : "bg-[#f9dfd7] text-[#ca5638]"}`}
-            >
-              {passed ? "✓" : "!"}
-            </span>
-            <strong>{passed ? (e.kind === "Numeric" || e.kind === "Circuit" ? "Correct" : "Passed") : "Try again"}</strong>
-            <span
-              className={`ml-auto text-[11px] ${passed ? "text-[#21815f]" : "text-[#c55a3d]"}`}
-            >
-              {result.passingTests} / {result.totalTests}
-            </span>
-          </div>
-          <p className="px-3.5 py-3 text-xs leading-relaxed text-[#526157]">
-            {result.feedback}
-          </p>
-        </div>
-      )}
+      {checking && <CheckingNotice kind={e.kind} language={language} />}
+      {resultView}
       {passed && result?.workedSolution && (
         <div className="mt-4 rounded-md border border-[#dce7de] bg-[#f6fbf7] p-3 text-xs text-[#365748]">
           <strong className="block">Worked solution</strong>
@@ -3192,6 +3252,71 @@ function ExercisePanel({
         </p>
       </div>
     </section>
+  );
+}
+
+function SubmitButton({
+  kind,
+  checking,
+  onClick,
+  compact = false,
+}: {
+  kind: Lesson["exercise"]["kind"];
+  checking: boolean;
+  onClick: () => void;
+  compact?: boolean;
+}) {
+  const label = kind === "Code" ? "Run tests" : "Check answer";
+  return (
+    <button
+      onClick={onClick}
+      disabled={checking}
+      aria-busy={checking}
+      className={`inline-flex items-center rounded-md bg-[#ea7850] font-bold text-white hover:bg-[#d9653d] disabled:cursor-progress disabled:bg-[#d9653d] ${compact ? "px-2.5 py-1.5 text-[11px]" : "px-3 py-2.5 text-xs"}`}
+    >
+      {checking ? (
+        <LoaderCircle className="mr-1.5 animate-spin" size={compact ? 11 : 12} aria-hidden />
+      ) : (
+        <Play className="mr-1 inline fill-current" size={11} aria-hidden />
+      )}
+      {checking ? (kind === "Code" ? "Running tests…" : "Checking…") : label}
+      {!checking && !compact && (
+        <kbd className="ml-2 rounded bg-[#f3a082]/50 px-1.5 py-0.5 font-normal">
+          ⌘ ↵
+        </kbd>
+      )}
+    </button>
+  );
+}
+
+// Shown from the moment the learner submits until the result arrives. Compiling and running
+// code in the sandbox takes a while, so the timer shows the request is still alive.
+function CheckingNotice({ kind, language }: { kind: Lesson["exercise"]["kind"]; language: string }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const started = Date.now();
+    const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const message =
+    kind !== "Code"
+      ? "Checking your answer…"
+      : language === "Rust" || language === "C#"
+        ? `Compiling your ${language} and running the checks…`
+        : "Running your code against the checks…";
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="mb-3 overflow-hidden rounded-md border border-[#e6dfd2] bg-[#fbf7ef] text-xs text-[#5b615b]"
+    >
+      <div className="flex items-center gap-2 px-3.5 py-2.5">
+        <LoaderCircle className="animate-spin text-[#d68b4e]" size={14} aria-hidden />
+        <span>{message}</span>
+        {seconds >= 2 && <span className="ml-auto font-mono text-[11px] text-[#8a8270]">{seconds}s</span>}
+      </div>
+      <div className="pathway-progress h-0.5" aria-hidden />
+    </div>
   );
 }
 
@@ -3353,67 +3478,410 @@ function CircuitLab({
   );
 }
 
+/** Text with `backtick` spans shown as code. */
+function InlineCode({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(`[^`\n]+`)/).map((part, index) =>
+        part.length > 2 && part.startsWith("`") && part.endsWith("`") ? (
+          <code key={index} className="rounded bg-[#efe9df] px-1 py-px font-mono text-[11px] text-[#3d4741]">
+            {part.slice(1, -1)}
+          </code>
+        ) : (
+          <span key={index}>{part}</span>
+        ),
+      )}
+    </>
+  );
+}
+
+/** Per-function results: which part of the exercise passed, which needs a fix and why. */
+function CheckList({
+  feedback,
+  checks,
+  onShowLine,
+}: {
+  feedback: string;
+  checks: CheckResult[];
+  onShowLine: (line: number) => void;
+}) {
+  const summary = feedback.split("\n")[0];
+  const outputAt = feedback.indexOf("\nProgram output:\n");
+  const output = outputAt >= 0 ? feedback.slice(outputAt + "\nProgram output:\n".length) : "";
+  const ordered = [...checks.filter((check) => !check.passed), ...checks.filter((check) => check.passed)];
+  return (
+    <div className="px-3.5 py-3 text-xs leading-relaxed text-[#526157]">
+      <p>
+        <InlineCode text={summary} />
+      </p>
+      <ul className="mt-2.5 space-y-2" aria-label="Results by function">
+        {ordered.map((check) => (
+          <li
+            key={check.name}
+            className={`rounded border px-2.5 py-2 ${check.passed ? "border-[#dce7de] bg-white/60" : "border-[#f2c7ba] bg-white"}`}
+          >
+            <div className="flex items-center gap-2">
+              <span className={check.passed ? "text-[#16835d]" : "text-[#ca5638]"} aria-hidden>
+                {check.passed ? "✓" : "✗"}
+              </span>
+              <code className="font-mono text-[11.5px] font-bold text-[#2f3a33]">{check.name}</code>
+              {check.line ? (
+                <button
+                  type="button"
+                  onClick={() => onShowLine(check.line!)}
+                  className="text-[11px] text-[#5d886f] underline decoration-dotted underline-offset-2 hover:text-[#2f6b4f]"
+                  title="Show this line in the editor"
+                >
+                  line {check.line}
+                </button>
+              ) : null}
+              {check.totalChecks > 0 && (
+                <span className={`ml-auto text-[11px] ${check.passed ? "text-[#21815f]" : "text-[#c55a3d]"}`}>
+                  {check.passingChecks} / {check.totalChecks}
+                  <span className="sr-only">{check.passed ? " passed" : " checks passed"}</span>
+                </span>
+              )}
+            </div>
+            {!check.passed && check.details.length > 0 && (
+              <ul className="mt-1.5 list-disc space-y-1 pl-5">
+                {check.details.map((detail, index) => (
+                  <li key={index}>
+                    <InlineCode text={detail} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ul>
+      {output && (
+        <details className="mt-2.5">
+          <summary className="cursor-pointer text-[11px] font-bold text-[#47554d]">Program output</summary>
+          <pre className="mt-1.5 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-[#252b28] p-2 font-mono text-[11px] text-[#dce6de]">{output}</pre>
+        </details>
+      )}
+    </div>
+  );
+}
+
+type EditorInstance = Parameters<OnMount>[0];
+
+const EDITOR_LINE_HEIGHT = 22;
+const editorHeightKey = "pathway-editor-height";
+const minEditorHeight = 200;
+const maxEditorHeight = () => Math.max(minEditorHeight, (typeof window === "undefined" ? 900 : window.innerHeight) - 96);
+const clampEditorHeight = (height: number) => Math.round(Math.min(maxEditorHeight(), Math.max(minEditorHeight, height)));
+// Tall enough to show the starter code and room to write, without pushing the Run button off screen.
+const autoEditorHeight = (code: string) =>
+  clampEditorHeight(Math.min(640, Math.max(380, (code.split("\n").length + 6) * EDITOR_LINE_HEIGHT + 24)));
+const savedEditorHeight = () => {
+  try {
+    const saved = Number(localStorage.getItem(editorHeightKey));
+    return saved > 0 ? clampEditorHeight(saved) : null;
+  } catch {
+    return null;
+  }
+};
+
 function CodeEditor({
   code,
   setCode,
   onReset,
   language,
+  markers = [],
+  focusLine = null,
+  onRun,
+  running = false,
+  results,
+  liveCheck = { status: "off" },
 }: {
   code: string;
   setCode: (v: string) => void;
   onReset: () => void;
   language: "C#" | "Python" | "Rust" | "Shell" | "TypeScript" | "SQL" | "Plaintext";
+  markers?: { line: number; message: string }[];
+  focusLine?: { line: number; at: number } | null;
+  /** Shown as a Run tests button in the expanded editor. */
+  onRun?: () => void;
+  running?: boolean;
+  /** The latest result, shown under the expanded editor. */
+  results?: ReactNode;
+  /** Compiler errors from the live check, marked in the code and summed up under it. */
+  liveCheck?: LiveCheckState;
 }) {
+  const editorRef = useRef<EditorInstance | null>(null);
+  const monacoRef = useRef<Parameters<OnMount>[1] | null>(null);
+  const decorationsRef = useRef<ReturnType<EditorInstance["createDecorationsCollection"]> | null>(null);
+  const markerKey = JSON.stringify(markers);
+  const [mounted, setMounted] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  // null means "fit the code"; a number is the height the learner dragged it to.
+  const [height, setHeight] = useState<number | null>(savedEditorHeight);
+  const drag = useRef<{ startY: number; startHeight: number } | null>(null);
+  const currentHeight = height ?? autoEditorHeight(code);
+  const setHeightAndSave = (next: number | null) => {
+    setHeight(next);
+    try {
+      if (next === null) localStorage.removeItem(editorHeightKey);
+      else localStorage.setItem(editorHeightKey, String(next));
+    } catch {
+      // Storage can be unavailable (private mode); the size just won't be remembered.
+    }
+  };
+  // Mark the lines a failing result points at; decorations move with the learner's edits.
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    decorationsRef.current?.clear();
+    decorationsRef.current = editor.createDecorationsCollection(
+      markers.map((marker) => ({
+        range: { startLineNumber: marker.line, startColumn: 1, endLineNumber: marker.line, endColumn: 1 },
+        options: {
+          isWholeLine: true,
+          className: "pathway-failing-line",
+          linesDecorationsClassName: "pathway-failing-gutter",
+          hoverMessage: { value: marker.message },
+        },
+      })),
+    );
+  }, [markerKey, mounted]);
+  // Compiler errors and warnings as squiggles. They stay (and move with edits) while the learner
+  // types, and are replaced when the next check comes back.
+  const liveResult = liveCheck.status === "done" ? liveCheck : null;
+  const liveKey = liveResult && !liveResult.stale ? JSON.stringify(liveResult.diagnostics) : liveCheck.status === "done" ? null : "clear";
+  useEffect(() => {
+    const editor = editorRef.current;
+    const monaco = monacoRef.current;
+    const model = editor?.getModel();
+    if (!editor || !monaco || !model || liveKey === null) return;
+    const diagnostics = liveKey === "clear" || !liveResult ? [] : liveResult.diagnostics;
+    monaco.editor.setModelMarkers(
+      model,
+      "pathway-live-check",
+      markerRanges(diagnostics, model.getValue()).map(({ diagnostic, ...range }) => ({
+        ...range,
+        message: diagnostic.message,
+        severity: diagnostic.severity === "error" ? monaco.MarkerSeverity.Error : monaco.MarkerSeverity.Warning,
+        source: "rustc",
+      })),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveKey, mounted]);
+  const jumpToFirstProblem = () => {
+    const first = liveResult?.diagnostics.find((diagnostic) => diagnostic.line !== null);
+    const editor = editorRef.current;
+    if (!first || !editor) return;
+    editor.revealLineInCenter(first.line!);
+    editor.setPosition({ lineNumber: first.line!, column: first.column ?? 1 });
+    editor.focus();
+  };
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || !focusLine) return;
+    editor.revealLineInCenter(focusLine.line);
+    editor.setPosition({ lineNumber: focusLine.line, column: 1 });
+    editor.focus();
+  }, [focusLine]);
+  // Full-screen editing: lock the page behind it and let Esc close it. Monaco handles Esc first
+  // for its own popups (suggestions, find) and marks the event handled, so those still close first.
+  useEffect(() => {
+    if (!expanded) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) setExpanded(false);
+    };
+    window.addEventListener("keydown", onKey);
+    editorRef.current?.focus();
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [expanded]);
   const isPython = language === "Python";
   const isRust = language === "Rust";
   const isShell = language === "Shell";
   const isTypeScript = language === "TypeScript";
   const isSql = language === "SQL";
   const isPlaintext = language === "Plaintext";
-  return (
-    <div className="overflow-hidden rounded-md border border-[#303735] shadow-md shadow-[#19241f]/5">
-      <div className="flex justify-between bg-[#2a302e] px-3 py-2.5 font-mono text-[11px] text-[#c3cac3]">
-        <span>
+  const fileName = isPython ? "main.py" : isRust ? "main.rs" : isShell ? "exercise.sh" : isTypeScript ? "App.tsx" : isSql ? "exercise.sql" : isPlaintext ? "commands.vim" : "Program.cs";
+  const iconButton = "rounded p-1 text-[#aeb8ae] hover:bg-white/10 hover:text-white";
+  const editorBox = (
+    <div
+      className={`flex flex-col overflow-hidden rounded-md border border-[#303735] shadow-md shadow-[#19241f]/5 ${expanded ? "h-full min-h-0 flex-1" : ""}`}
+      role={expanded ? "dialog" : undefined}
+      aria-modal={expanded || undefined}
+      aria-label={expanded ? `${fileName}, full screen` : undefined}
+    >
+      <div className="flex items-center justify-between gap-2 bg-[#2a302e] px-3 py-2 font-mono text-[11px] text-[#c3cac3]">
+        <span className="truncate">
           <i className="mr-2 inline-block h-2 w-2 rounded-full bg-[#55b794]" />
-          {isPython ? "main.py" : isRust ? "main.rs" : isShell ? "exercise.sh" : isTypeScript ? "App.tsx" : isSql ? "exercise.sql" : isPlaintext ? "commands.vim" : "Program.cs"}
+          {fileName}
         </span>
-        <span>
-          <button
-            onClick={onReset}
-            className="mr-3 text-[#aeb8ae]"
-            title="Reset"
-          >
+        <span className="flex shrink-0 items-center gap-1.5">
+          {expanded && onRun && (
+            <span className="mr-2">
+              <SubmitButton kind="Code" checking={running} onClick={onRun} compact />
+            </span>
+          )}
+          <button onClick={onReset} className={iconButton} title="Reset to the starter code" aria-label="Reset to the starter code">
             <RotateCcw size={15} />
           </button>
-          <button
-            onClick={() => navigator.clipboard.writeText(code)}
-            className="text-[#aeb8ae]"
-            title="Copy"
-          >
+          <button onClick={() => navigator.clipboard.writeText(code)} className={iconButton} title="Copy" aria-label="Copy code">
             <Clipboard size={15} />
+          </button>
+          <button
+            onClick={() => setExpanded((current) => !current)}
+            className={iconButton}
+            title={expanded ? "Exit full screen (Esc)" : "Full screen"}
+            aria-label={expanded ? "Exit full screen" : "Open the editor full screen"}
+            aria-pressed={expanded}
+          >
+            {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
           </button>
         </span>
       </div>
-      <Editor
-        height="245px"
-        language={isPython ? "python" : isRust ? "rust" : isShell ? "shell" : isTypeScript ? "typescript" : isSql ? "sql" : isPlaintext ? "plaintext" : "csharp"}
-        theme="vs-dark"
-        value={code}
-        onChange={(value) => setCode(value ?? "")}
-        options={{
-          automaticLayout: true,
-          minimap: { enabled: false },
-          fontFamily: "'DM Mono', monospace",
-          fontSize: 13,
-          lineHeight: 22,
-          padding: { top: 12, bottom: 12 },
-          scrollBeyondLastLine: false,
-          tabSize: 4,
-          insertSpaces: true,
-          renderLineHighlight: "all",
-          ariaLabel: `${language} code editor`,
-        }}
-      />
+      <div className={expanded ? "min-h-0 flex-1" : ""} style={expanded ? undefined : { height: currentHeight }}>
+        <Editor
+          height="100%"
+          language={isPython ? "python" : isRust ? "rust" : isShell ? "shell" : isTypeScript ? "typescript" : isSql ? "sql" : isPlaintext ? "plaintext" : "csharp"}
+          theme="vs-dark"
+          value={code}
+          onChange={(value) => setCode(value ?? "")}
+          onMount={(editor, monaco) => {
+            editorRef.current = editor;
+            monacoRef.current = monaco;
+            if (isRust) registerRustAssist(monaco);
+            setMounted(true);
+          }}
+          options={{
+            automaticLayout: true,
+            minimap: { enabled: false },
+            fontFamily: "'DM Mono', monospace",
+            fontSize: 13,
+            lineHeight: EDITOR_LINE_HEIGHT,
+            padding: { top: 12, bottom: 12 },
+            scrollBeyondLastLine: false,
+            tabSize: 4,
+            insertSpaces: true,
+            renderLineHighlight: "all",
+            ariaLabel: `${language} code editor`,
+            // Popups like suggestions and hovers may extend past the editor's box.
+            fixedOverflowWidgets: true,
+            bracketPairColorization: { enabled: true },
+            guides: { bracketPairs: "active", indentation: true },
+            matchBrackets: "always",
+            stickyScroll: { enabled: true },
+            quickSuggestions: { other: true, comments: false, strings: false },
+            suggestOnTriggerCharacters: true,
+            parameterHints: { enabled: true },
+            // Rust gets real completions from the file's own items instead of every word in it.
+            wordBasedSuggestions: isRust ? "off" : "currentDocument",
+            suggest: { showWords: !isRust, preview: true },
+            folding: true,
+            smoothScrolling: true,
+          }}
+        />
+      </div>
+      <LiveCheckBar state={liveCheck} onJump={jumpToFirstProblem} />
+      {!expanded && (
+        <div
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize the editor"
+          aria-valuemin={minEditorHeight}
+          aria-valuemax={maxEditorHeight()}
+          aria-valuenow={currentHeight}
+          tabIndex={0}
+          title="Drag to resize. Double-click to fit the code."
+          className="flex h-3.5 cursor-row-resize touch-none select-none items-center justify-center bg-[#2a302e] text-[#7d877f] hover:text-white focus-visible:outline-2 focus-visible:outline-[#55b794]"
+          onPointerDown={(event) => {
+            event.preventDefault();
+            event.currentTarget.setPointerCapture(event.pointerId);
+            drag.current = { startY: event.clientY, startHeight: currentHeight };
+          }}
+          onPointerMove={(event) => {
+            if (!drag.current) return;
+            setHeight(clampEditorHeight(drag.current.startHeight + event.clientY - drag.current.startY));
+          }}
+          onPointerUp={(event) => {
+            if (!drag.current) return;
+            drag.current = null;
+            event.currentTarget.releasePointerCapture(event.pointerId);
+            setHeightAndSave(currentHeight);
+          }}
+          onDoubleClick={() => setHeightAndSave(null)}
+          onKeyDown={(event) => {
+            const step = event.shiftKey ? 120 : 40;
+            if (event.key === "ArrowDown") setHeightAndSave(clampEditorHeight(currentHeight + step));
+            else if (event.key === "ArrowUp") setHeightAndSave(clampEditorHeight(currentHeight - step));
+            else if (event.key === "Home") setHeightAndSave(null);
+            else return;
+            event.preventDefault();
+          }}
+        >
+          <GripHorizontal size={14} aria-hidden />
+        </div>
+      )}
+    </div>
+  );
+  // The editor keeps the same place in the tree when it goes full screen, so Monaco keeps its
+  // undo history and cursor; only the wrapper around it changes.
+  return (
+    <>
+      {/* Keeps the page from jumping while the editor is lifted out of it. */}
+      {expanded && <div style={{ height: currentHeight + 50 }} aria-hidden />}
+      <div className={expanded ? "fixed inset-0 z-50 flex flex-col gap-3 bg-[#101413]/85 p-3 backdrop-blur-sm sm:p-6" : undefined}>
+        {editorBox}
+        {expanded && results && <div className="max-h-[38vh] shrink-0 overflow-auto rounded-md bg-panel">{results}</div>}
+      </div>
+    </>
+  );
+}
+/** The line under the editor that sums up the live compiler check. */
+function LiveCheckBar({ state, onJump }: { state: LiveCheckState; onJump: () => void }) {
+  if (state.status === "off") return null;
+  const base = "border-t border-[#303735] bg-[#1f2422] px-3 py-1.5 font-mono text-[11px]";
+  if (state.status === "waiting" || state.status === "checking" || state.status === "paused") {
+    const text =
+      state.status === "paused" ? state.reason : state.status === "checking" ? "Checking with the Rust compiler…" : "Compiler errors show here as you type.";
+    return (
+      <div className={`${base} flex items-center gap-2 text-[#8c968e]`} role="status" aria-live="polite">
+        {state.status === "checking" && <LoaderCircle size={12} className="animate-spin" aria-hidden />}
+        {text}
+      </div>
+    );
+  }
+  const count = problemCount(state.diagnostics);
+  const general = state.diagnostics.filter((diagnostic) => diagnostic.line === null);
+  const hasErrors = state.diagnostics.some((diagnostic) => diagnostic.severity === "error");
+  return (
+    <div className={`${base} ${state.stale ? "opacity-60" : ""}`} role="status" aria-live="polite">
+      <div className="flex items-center gap-2">
+        {count ? (
+          <button
+            type="button"
+            onClick={onJump}
+            className={`flex items-center gap-1.5 hover:underline ${hasErrors ? "text-[#f0a08a]" : "text-[#e3c36f]"}`}
+            title="Go to the first problem"
+          >
+            {hasErrors ? <CircleX size={12} aria-hidden /> : <TriangleAlert size={12} aria-hidden />}
+            {count}
+          </button>
+        ) : (
+          <span className="flex items-center gap-1.5 text-[#7fd1ad]">
+            <CircleCheck size={12} aria-hidden />
+            No compiler errors
+          </span>
+        )}
+        {state.stale && <span className="text-[#8c968e]">· updating…</span>}
+      </div>
+      {general.slice(0, 3).map((diagnostic) => (
+        <p key={diagnostic.message} className="mt-1 whitespace-pre-wrap text-[#f0a08a]">
+          {diagnostic.message}
+        </p>
+      ))}
+      {state.message && <p className="mt-1 text-[#8c968e]">{state.message}</p>}
     </div>
   );
 }
