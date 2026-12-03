@@ -3,6 +3,19 @@ import { rustCompletions, rustHover, rustSignature, type RustCompletionKind } fr
 
 let registered = false;
 
+// The parts of Monaco's text model these providers use. Spelled out so the providers type-check
+// whether or not the bundled Monaco typings resolve.
+type Position = { lineNumber: number; column: number };
+type Range = { startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number };
+type Word = { word: string; startColumn: number; endColumn: number };
+type TextModel = {
+  getLineContent(lineNumber: number): string;
+  getValue(): string;
+  getValueInRange(range: Range): string;
+  getWordUntilPosition(position: Position): Word;
+  getWordAtPosition(position: Position): Word | null;
+};
+
 /** Adds completions, hovers and parameter hints to Monaco's built-in Rust highlighting.
  * Providers are global per language, so this runs once however many editors mount. */
 export function registerRustAssist(monaco: Monaco) {
@@ -28,7 +41,7 @@ export function registerRustAssist(monaco: Monaco) {
 
   monaco.languages.registerCompletionItemProvider("rust", {
     triggerCharacters: [".", ":"],
-    provideCompletionItems(model, position) {
+    provideCompletionItems(model: TextModel, position: Position) {
       const before = model.getLineContent(position.lineNumber).slice(0, position.column - 1);
       // A single ":" (a type annotation) is not a path; wait for "::".
       if (before.endsWith(":") && !before.endsWith("::")) return { suggestions: [] };
@@ -57,7 +70,7 @@ export function registerRustAssist(monaco: Monaco) {
   });
 
   monaco.languages.registerHoverProvider("rust", {
-    provideHover(model, position) {
+    provideHover(model: TextModel, position: Position) {
       const word = model.getWordAtPosition(position);
       if (!word) return null;
       const line = model.getLineContent(position.lineNumber);
@@ -74,7 +87,7 @@ export function registerRustAssist(monaco: Monaco) {
   monaco.languages.registerSignatureHelpProvider("rust", {
     signatureHelpTriggerCharacters: ["(", ","],
     signatureHelpRetriggerCharacters: [","],
-    provideSignatureHelp(model, position) {
+    provideSignatureHelp(model: TextModel, position: Position) {
       const before = model.getValueInRange({ startLineNumber: 1, startColumn: 1, endLineNumber: position.lineNumber, endColumn: position.column });
       const signature = rustSignature(model.getValue(), before);
       if (!signature) return null;
