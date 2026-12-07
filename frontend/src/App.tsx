@@ -11,10 +11,12 @@ import { WavePlayground } from "./wave/WavePlayground";
 import { MathMasteryPanel } from "./math/MathMasteryPanel";
 import { registerRustAssist } from "./rustMonaco";
 import { markerRanges, problemCount, useLiveCheck, type LiveCheckState } from "./liveCheck";
+import { availableLessonSlugs, readReferenceMode, saveReferenceMode } from "./referenceMode";
 import {
   ArrowLeft,
   ArrowRight,
   Bell,
+  BookOpen,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -322,6 +324,9 @@ function App() {
   );
   const [workspace, setWorkspace] = useState<Workspace>("learn");
   const [calculatorOpen, setCalculatorOpen] = useState(false);
+  // Reference mode is a per-device setting: it opens every lesson for browsing and never
+  // changes progress. See referenceMode.ts.
+  const [referenceMode, setReferenceMode] = useState(() => readReferenceMode(localStorage));
   useEffect(() => {
     trackActivityOnce("session_start", { eventType: "session_start" });
   }, []);
@@ -360,6 +365,18 @@ function App() {
     setToast(message);
     window.setTimeout(() => setToast(""), 2600);
   };
+  const toggleReferenceMode = () => {
+    const next = !referenceMode;
+    setReferenceMode(next);
+    saveReferenceMode(localStorage, next);
+    notify(
+      next
+        ? "Reference mode is on. Every lesson is open, and quizzes are optional."
+        : "Reference mode is off. Lessons unlock as you complete them.",
+    );
+  };
+  const lockedLessonNotice = () =>
+    notify("Complete the previous lesson to unlock this one. Or turn on Reference mode to browse every lesson.");
   useEffect(() => {
     initializeAuth()
       .then(setAccount)
@@ -614,15 +631,10 @@ function App() {
   const orderedLessons = course.modules
     .flatMap((module) => module.lessons)
     .sort((a, b) => a.order - b.order);
-  const available = new Set(
-    course.languageId === "claude"
-      ? orderedLessons.map((item) => item.slug)
-      : orderedLessons
-          .filter(
-            (item, index) =>
-              index === 0 || completed.includes(orderedLessons[index - 1].slug),
-          )
-          .map((item) => item.slug),
+  const available = availableLessonSlugs(
+    orderedLessons.map((item) => item.slug),
+    completed,
+    course.languageId === "claude" || referenceMode,
   );
   const currentLessonIndex = orderedLessons.findIndex(
     (item) => item.slug === lesson.slug,
@@ -648,9 +660,9 @@ function App() {
             navigateToCourse(id);
           }}
           onSelect={loadLesson}
-          onLocked={() =>
-            notify("Complete the previous lesson to unlock this one.")
-          }
+          onLocked={lockedLessonNotice}
+          referenceMode={referenceMode}
+          onToggleReferenceMode={toggleReferenceMode}
           onHome={goHome}
           drawerOpen={navOpen}
           onDrawerClose={() => setNavOpen(false)}
@@ -754,9 +766,9 @@ function App() {
           setWorkspace("learn");
         }}
         onSelect={loadLesson}
-        onLocked={() =>
-          notify("Complete the previous lesson to unlock this one.")
-        }
+        onLocked={lockedLessonNotice}
+        referenceMode={referenceMode}
+        onToggleReferenceMode={toggleReferenceMode}
         onHome={goHome}
         drawerOpen={navOpen}
         onDrawerClose={() => setNavOpen(false)}
@@ -779,6 +791,16 @@ function App() {
             </p>
           </div>
           <div className="flex items-center gap-3">
+            {referenceMode && (
+              <button
+                type="button"
+                onClick={toggleReferenceMode}
+                title="Turn off Reference mode"
+                className="flex items-center gap-1.5 rounded-full border border-[#c9b3ea] bg-[#f3ecfc] px-2.5 py-1 text-[11px] font-bold text-[#5f37a1]"
+              >
+                <BookOpen size={12} /> Reference mode
+              </button>
+            )}
             {calculatorProfile && (
               <CalculatorButton open={calculatorOpen} onToggle={() => setCalculatorOpen((open) => !open)} />
             )}
@@ -855,6 +877,7 @@ function App() {
                 onReset={() => setCode(lesson.exercise.starterCode ?? "")}
                 onNext={() => lesson.nextSlug && loadLesson(lesson.nextSlug)}
                 allowNext={course.languageId !== "math"}
+                referenceMode={referenceMode}
                 headers={() => apiHeaders(account)}
                 signedIn={Boolean(account)}
               />
@@ -880,9 +903,8 @@ function App() {
               setWorkspace("learn");
               void loadLesson(slug);
             }}
-            onLocked={() =>
-              notify("Complete the previous lesson to unlock this one.")
-            }
+            onLocked={lockedLessonNotice}
+            referenceMode={referenceMode}
           />
         )}
       </main>
@@ -1641,6 +1663,8 @@ function Sidebar({
   onChangeCourse,
   onSelect,
   onLocked,
+  referenceMode,
+  onToggleReferenceMode,
   onHome,
   drawerOpen,
   onDrawerClose,
@@ -1656,6 +1680,8 @@ function Sidebar({
   onChangeCourse: (courseId: string) => void;
   onSelect: (slug: string) => void;
   onLocked: () => void;
+  referenceMode: boolean;
+  onToggleReferenceMode: () => void;
   onHome: () => void;
   drawerOpen: boolean;
   onDrawerClose: () => void;
@@ -1775,6 +1801,30 @@ function Sidebar({
         >
           <LayoutGrid size={17} />
           {!collapsed && "All courses"}
+        </button>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={referenceMode}
+          aria-label="Reference mode"
+          title={collapsed ? `Reference mode ${referenceMode ? "on" : "off"}` : "Open any lesson without completing quizzes first"}
+          onClick={onToggleReferenceMode}
+          className={`mt-1 flex items-center rounded-lg py-2.5 text-left transition ${collapsed ? "justify-center px-2" : "gap-3 px-3"} ${referenceMode ? "bg-[#6d36ce42] text-white" : "text-[#bdb2cf] hover:bg-[#ffffff0b] hover:text-white"}`}
+        >
+          <BookOpen size={17} />
+          {!collapsed && (
+            <>
+              <span className="min-w-0 flex-1">Reference mode</span>
+              <span
+                aria-hidden
+                className={`relative h-[18px] w-8 shrink-0 rounded-full transition ${referenceMode ? "bg-[#9b5cff]" : "bg-[#3b3052]"}`}
+              >
+                <span
+                  className={`absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white transition-all ${referenceMode ? "left-[16px]" : "left-[2px]"}`}
+                />
+              </span>
+            </>
+          )}
         </button>
       </nav>
       {!collapsed && (
@@ -2018,6 +2068,7 @@ function WorkspacePanel({
   onLearn,
   onSelect,
   onLocked,
+  referenceMode,
 }: {
   workspace: Exclude<Workspace, "learn">;
   course: Course;
@@ -2026,6 +2077,7 @@ function WorkspacePanel({
   onLearn: () => void;
   onSelect: (slug: string) => void;
   onLocked: () => void;
+  referenceMode: boolean;
 }) {
   const lessons = course.modules
     .flatMap((module) => module.lessons)
@@ -2285,6 +2337,7 @@ function WorkspacePanel({
       <div className="mt-9 grid gap-4">
         {stages.map(([title, description], index) => {
           const unlocked =
+            referenceMode ||
             index === 0 ||
             completed.length >=
               Math.ceil((lessons.length * index) / stages.length);
@@ -3018,6 +3071,7 @@ function ExercisePanel({
   onReset,
   onNext,
   allowNext = true,
+  referenceMode = false,
   headers = () => ({ "content-type": "application/json" }),
   signedIn = false,
 }: {
@@ -3043,6 +3097,7 @@ function ExercisePanel({
   onReset: () => void;
   onNext: () => void;
   allowNext?: boolean;
+  referenceMode?: boolean;
   /** Request headers for the live compiler check (the learner's sign-in or guest ID). */
   headers?: () => Record<string, string>;
   signedIn?: boolean;
@@ -3235,7 +3290,7 @@ function ExercisePanel({
           />
         </details>
       )}
-      {passed && allowNext && lesson.nextSlug && (
+      {((passed && allowNext) || referenceMode) && lesson.nextSlug && (
         <button
           onClick={onNext}
           className="mt-5 rounded-md bg-pine px-4 py-3 text-[13px] font-bold text-white"
