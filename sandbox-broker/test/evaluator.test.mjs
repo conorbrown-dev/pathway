@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { asLearner, LEARNER_WRAPPER, boundedOutput, evaluationResult, fixtureFor, sandboxImageFor, hookInputFor, hookMatcherMatches, interpretHookResult, requestPath, validateHookRequest, validateRequest } from '../src/evaluator.mjs'
+import { asLearner, LEARNER_WRAPPER, boundedOutput, evaluationResult, fixtureFor, sandboxImageFor, sandboxCreateOptions, hookInputFor, hookMatcherMatches, interpretHookResult, requestPath, validateHookRequest, validateRequest } from '../src/evaluator.mjs'
 
 test('accepts bounded valid code submissions', () => assert.equal(validateRequest({ lessonSlug: 'python-functions', code: 'def greet(name): return name' }), null))
 
@@ -209,4 +209,13 @@ test('runs learner commands through the unprivileged wrapper', async () => {
     assert.match(dockerfile, new RegExp(`COPY .*as-learner ${LEARNER_WRAPPER}`), `${image} does not install the wrapper`)
     assert.match(dockerfile, /useradd --uid 10001/, `${image} does not create the learner user`)
   }
+})
+
+test('sandboxes are created without persistence, so stopping one leaves no snapshot', () => {
+  const options = sandboxCreateOptions({ teamId: 'team_x', projectId: 'prj_x', token: 't', runtime: 'hook', imageTag: 'v2', timeoutMs: 60_000 })
+  assert.equal(options.persistent, false)
+  assert.equal(options.image, 'tools:v2')
+  assert.equal(options.networkPolicy, 'deny-all')
+  assert.equal(options.timeout, 60_000)
+  assert.deepEqual(options.resources, { vcpus: 1 })
 })
