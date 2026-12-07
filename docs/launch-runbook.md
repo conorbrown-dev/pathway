@@ -26,5 +26,4 @@
 
 - API rate limits: public reads 180/minute, learner traffic 90/minute, submissions 10/minute, coaching 20/minute, and community writes 15/minute. Limits partition by signed-in user, otherwise source IP.
 - Code execution fails closed when the broker is unavailable. Never bypass the sandbox broker by executing learner code in the API or web processes.
-- The legacy Railway `Evaluator` service is no longer on any route; it goes when the Railway project is deleted.
 - Set a real support mailbox and a private security-reporting channel before public launch. GitHub Issues is only an interim support route.
