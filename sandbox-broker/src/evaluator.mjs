@@ -2673,6 +2673,24 @@ export function sandboxImageFor(runtime, tag = 'latest') {
 }
 
 /**
+ * Options for `Sandbox.create`. Every run starts fresh from its image and is thrown away, so the
+ * sandbox is not persistent: Vercel Sandbox otherwise snapshots the filesystem (~375 MB) each time
+ * a sandbox stops, and those snapshots pile up as billed Snapshot Storage.
+ */
+export function sandboxCreateOptions({ teamId, projectId, token, runtime, imageTag = 'latest', timeoutMs }) {
+  return {
+    teamId,
+    projectId,
+    token,
+    image: sandboxImageFor(runtime, imageTag),
+    networkPolicy: 'deny-all',
+    resources: { vcpus: 1 },
+    timeout: timeoutMs,
+    persistent: false,
+  }
+}
+
+/**
  * `output` is the bounded, combined output. Rust fixtures read their per-check records from the
  * full output instead: pass `raw` ({ stdout, stderr }) when it's available.
  */

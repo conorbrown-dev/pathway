@@ -2,7 +2,7 @@ import http from 'node:http'
 import crypto from 'node:crypto'
 import { Readable } from 'node:stream'
 import { Sandbox } from '@vercel/sandbox'
-import { asLearner, boundedOutput, checkFixtureFor, checkResult, evaluationResult, fixtureFor, hookInputFor, hookMatcherMatches, interpretHookResult, requestPath, sandboxImageFor, validateHookRequest, validateRequest } from './evaluator.mjs'
+import { asLearner, boundedOutput, checkFixtureFor, checkResult, evaluationResult, fixtureFor, hookInputFor, hookMatcherMatches, interpretHookResult, requestPath, sandboxCreateOptions, validateHookRequest, validateRequest } from './evaluator.mjs'
 
 const port = Number(process.env.PORT ?? 8080)
 // Fly's private network is IPv6-only, so deployments there set HOST=::. Default to IPv4 so the
@@ -46,15 +46,7 @@ function sandboxToken(request) {
 }
 
 async function createSandbox(token, runtime) {
-  return Sandbox.create({
-    teamId,
-    projectId,
-    token,
-    image: sandboxImageFor(runtime, imageTag),
-    networkPolicy: 'deny-all',
-    resources: { vcpus: 1 },
-    timeout: SANDBOX_TIMEOUT_MS,
-  })
+  return Sandbox.create(sandboxCreateOptions({ teamId, projectId, token, runtime, imageTag, timeoutMs: SANDBOX_TIMEOUT_MS }))
 }
 
 async function run(sandbox, command, timeoutMs, stdin, cancelled) {
