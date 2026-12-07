@@ -42,6 +42,27 @@ test.describe('guest learning journeys', () => {
     await expect(page.getByRole('heading', { name: 'How code works' })).toBeVisible()
   })
 
+  test('reference mode opens every lesson without completing any, and switching it off restores the locks', async ({ page }) => {
+    await completeOnboarding(page)
+    await page.goto('/courses/csharp-dotnet')
+    const referenceMode = page.getByRole('switch', { name: 'Reference mode' })
+    await expect(referenceMode).toHaveAttribute('aria-checked', 'false')
+    await referenceMode.click()
+    await expect(referenceMode).toHaveAttribute('aria-checked', 'true')
+
+    await page.getByRole('button', { name: 'Data types carry meaning', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Data types carry meaning' })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Next lesson/i })).toBeVisible()
+    await expect(page.getByText('0 lessons completed')).toBeVisible()
+
+    await page.reload()
+    await expect(page.getByRole('switch', { name: 'Reference mode' })).toHaveAttribute('aria-checked', 'true')
+
+    await page.getByRole('switch', { name: 'Reference mode' }).click()
+    await expect(page.getByRole('button', { name: 'Values and variables locked' })).toBeVisible()
+    await expect(page.getByText('0 lessons completed')).toBeVisible()
+  })
+
   test('changes tracks without leaking C# guest progress into Python', async ({ page }) => {
     await completeOnboarding(page)
     await page.goto('/courses/csharp-dotnet')
