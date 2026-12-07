@@ -138,10 +138,14 @@ async function main() {
 
   const { token, revoke } = await vercelToken(team)
   try {
+    const missing = []
     for (const repository of repositories) {
       const images = await listImages(repository, scope, token)
       if (images === null) {
-        console.log(`${repository}: no such repository, skipped.`)
+        // Vercel answers 404 both for a repository that doesn't exist yet and for one this token
+        // can't see, so one missing repository is only a warning.
+        console.log(`::warning::${repository}: not found in ${scope.project}, skipped.`)
+        missing.push(repository)
         continue
       }
       const doomed = planDeletions(images, { keep })
@@ -159,6 +163,14 @@ async function main() {
         const { appendFileSync } = await import('node:fs')
         appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- \`${repository}\`: deleted ${doomed.length} of ${images.length} images\n`)
       }
+    }
+    if (missing.length === repositories.length) {
+      // Every deploy pushes to at least one of these, so finding none means the token can't see the
+      // project. Fail, so the run goes red instead of quietly deleting nothing while the cap fills.
+      throw new Error(
+        `None of ${repositories.join(', ')} could be found in ${scope.project}. ` +
+          'The OIDC policy probably doesn\'t grant Container Registry access to this project.',
+      )
     }
   } finally {
     if (revoke) await revokeToken(token)

@@ -48,7 +48,7 @@ The suite verifies API health and curriculum metadata, and checks that a guest l
 
 ## Hosting
 
-Production runs on **Vercel** (frontend, plus the API and evaluator broker as containers), **Neon** (Postgres) and **Auth0** (sign-in). [docs/hosting.md](docs/hosting.md) has the architecture, every environment variable, the Auth0 setup and the DNS record. Each Vercel project deploys on push to `main` when its own directory changes. The Railway deployment and its `railway.toml` files are legacy and will be removed once the new hosting is verified.
+Production runs on **Vercel** (frontend, plus the API and evaluator broker as containers), **Neon** (Postgres) and **Auth0** (sign-in). [docs/hosting.md](docs/hosting.md) has the architecture, every environment variable, the Auth0 setup and the DNS record. Each Vercel project deploys on push to `main` when its own directory changes.
 
 ## Sign-in (Auth0)
 
